@@ -1,10 +1,13 @@
 package com.pacelog.fitness.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,7 +49,7 @@ fun OnboardingScreen(
 
     val parsedAgeYears = remember(dob) {
         runCatching {
-            val d = LocalDate.parse(dob)
+            val d = LocalDate.parse(dob.trim())
             ChronoUnit.YEARS.between(d, LocalDate.now()).toInt()
         }.getOrNull()
     }
@@ -65,7 +69,7 @@ fun OnboardingScreen(
             fontWeight = FontWeight.Bold
         )
         Text(
-            "All measurements stay offline on your device. You can update weight and height anytime.",
+            "One-time setup. All data stays offline on your device and you can edit weight or height anytime in Profile.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -73,13 +77,15 @@ fun OnboardingScreen(
         if (preview == null) {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = dob,
                         onValueChange = { dob = it },
                         label = { Text("Date of birth (YYYY-MM-DD)") },
+                        placeholder = { Text("1998-05-20") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -92,19 +98,19 @@ fun OnboardingScreen(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(BiologicalSex.MALE to "Male", BiologicalSex.FEMALE to "Female").forEach { (option, label) ->
-                                OutlinedButton(
+                                FilterChip(
+                                    selected = sex == option,
                                     onClick = { sex = option },
+                                    label = { Text(label, maxLines = 1, softWrap = false) },
                                     modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(if (sex == option) "Selected: $label" else label)
-                                }
+                                )
                             }
                         }
                     }
 
                     OutlinedTextField(
                         value = weight,
-                        onValueChange = { weight = it },
+                        onValueChange = { weight = it.replace(',', '.') },
                         label = { Text("Current weight (kg)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -113,7 +119,7 @@ fun OnboardingScreen(
 
                     OutlinedTextField(
                         value = height,
-                        onValueChange = { height = it },
+                        onValueChange = { height = it.replace(',', '.') },
                         label = { Text("Height (cm)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -127,7 +133,8 @@ fun OnboardingScreen(
                     Button(
                         onClick = {
                             error = ""
-                            val parsedDate = runCatching { LocalDate.parse(dob) }.getOrNull()
+                            val cleanDob = dob.trim()
+                            val parsedDate = runCatching { LocalDate.parse(cleanDob) }.getOrNull()
                             val w = weight.toDoubleOrNull()
                             val h = height.toDoubleOrNull()
                             if (parsedDate == null || parsedDate.isAfter(LocalDate.now())) {
@@ -147,11 +154,13 @@ fun OnboardingScreen(
                                 error = "Please select sex for BMI-for-age calculation."
                                 return@Button
                             }
-                            preview = BmiCalculator.calculate(dob, w, h, sex)
+                            preview = BmiCalculator.calculate(cleanDob, w, h, sex)
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
-                        Text("Calculate BMI & Continue")
+                        Text("Calculate BMI & Continue", maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -159,7 +168,8 @@ fun OnboardingScreen(
             val res = preview!!
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Calculated BMI", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -170,14 +180,19 @@ fun OnboardingScreen(
                     Text(res.disclaimer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
-                        OutlinedButton(onClick = { preview = null }, modifier = Modifier.weight(1f)) {
-                            Text("Edit")
+                        OutlinedButton(
+                            onClick = { preview = null },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                        ) {
+                            Text("Edit", maxLines = 1, softWrap = false)
                         }
                         Button(
-                            onClick = { onComplete(dob, weight.toDouble(), height.toDouble(), sex) },
-                            modifier = Modifier.weight(2f)
+                            onClick = { onComplete(dob.trim(), weight.toDouble(), height.toDouble(), sex) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(2f).heightIn(min = 46.dp)
                         ) {
-                            Text("Save & Start")
+                            Text("Save & Start", maxLines = 1, softWrap = false)
                         }
                     }
                 }

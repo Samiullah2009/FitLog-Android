@@ -18,13 +18,65 @@ enum class BiologicalSex { MALE, FEMALE }
 enum class OutdoorActivityType { CYCLING, WALKING, JOGGING, RUNNING }
 
 @Serializable
+enum class DistanceUnit { M, KM }
+
+@Serializable
+enum class DurationUnit { MIN, SEC }
+
+@Serializable
 data class OutdoorActivityEntry(
     val id: String,
     val type: OutdoorActivityType,
     val distanceKm: Double? = null,
     val distanceMeters: Double? = null,
-    val durationMinutes: Double? = null
-)
+    val durationMinutes: Double? = null,
+    val distanceUnit: DistanceUnit? = null,
+    val durationUnit: DurationUnit? = null,
+    val durationSeconds: Double? = null
+) {
+    fun resolvedDistanceUnit(): DistanceUnit =
+        distanceUnit ?: if (type == OutdoorActivityType.CYCLING) DistanceUnit.KM else DistanceUnit.M
+
+    fun resolvedDurationUnit(): DurationUnit = durationUnit ?: DurationUnit.MIN
+
+    fun totalDistanceKm(): Double {
+        return when (distanceUnit) {
+            DistanceUnit.KM -> distanceKm ?: ((distanceMeters ?: 0.0) / 1000.0)
+            DistanceUnit.M -> (distanceMeters ?: ((distanceKm ?: 0.0) * 1000.0)) / 1000.0
+            null -> if (type == OutdoorActivityType.CYCLING) {
+                distanceKm ?: ((distanceMeters ?: 0.0) / 1000.0)
+            } else {
+                (distanceMeters ?: ((distanceKm ?: 0.0) * 1000.0)) / 1000.0
+            }
+        }
+    }
+
+    fun totalDistanceMeters(): Double = totalDistanceKm() * 1000.0
+
+    fun totalDurationMinutes(): Double {
+        if (type == OutdoorActivityType.CYCLING) return 0.0
+        return when (durationUnit) {
+            DurationUnit.SEC -> (durationSeconds ?: ((durationMinutes ?: 0.0) * 60.0)) / 60.0
+            DurationUnit.MIN, null -> durationMinutes ?: ((durationSeconds ?: 0.0) / 60.0)
+        }
+    }
+
+    fun displayDistanceValue(): Double {
+        return if (resolvedDistanceUnit() == DistanceUnit.KM) {
+            distanceKm ?: (totalDistanceMeters() / 1000.0)
+        } else {
+            distanceMeters ?: (totalDistanceKm() * 1000.0)
+        }
+    }
+
+    fun displayDurationValue(): Double {
+        return if (resolvedDurationUnit() == DurationUnit.SEC) {
+            durationSeconds ?: ((durationMinutes ?: 0.0) * 60.0)
+        } else {
+            durationMinutes ?: ((durationSeconds ?: 0.0) / 60.0)
+        }
+    }
+}
 
 @Serializable
 enum class GymExerciseType {
@@ -74,7 +126,7 @@ data class UserProfileEntity(
     val weightKg: Double,
     val heightCm: Double,
     val sex: BiologicalSex? = null,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
     val updatedAt: String
 )
 

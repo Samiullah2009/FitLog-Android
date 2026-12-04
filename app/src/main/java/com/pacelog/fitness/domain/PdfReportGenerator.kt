@@ -1,19 +1,34 @@
 package com.pacelog.fitness.domain
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.storage.StorageManager
+import android.provider.MediaStore
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.pacelog.fitness.data.GymMeasurementType
-import com.pacelog.fitness.data.OutdoorActivityType
 import com.pacelog.fitness.data.WorkoutEntity
 import com.pacelog.fitness.data.migrateLegacyWorkout
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
+
+data class PdfSaveResult(
+    val fileName: String,
+    val displayLocation: String,
+    val contentUri: Uri,
+    val usedExactFolder: Boolean,
+    val usedSdCard: Boolean
+)
 
 object PdfReportGenerator {
     private const val PAGE_W = 595 // A4 points
@@ -84,7 +99,6 @@ object PdfReportGenerator {
             val canvas = page!!.canvas
             canvas.drawColor(Color.WHITE)
 
-            // Header
             val hAccent = Paint(sectionPaint).apply { textSize = 10f }
             canvas.drawText("FitLog", MARGIN_X, 34f, hAccent)
             canvas.drawText(headerTitle, MARGIN_X + 38f, 34f, mutedPaint)
@@ -92,7 +106,6 @@ object PdfReportGenerator {
             canvas.drawText(dateText, PAGE_W - MARGIN_X - mutedPaint.measureText(dateText), 34f, mutedPaint)
             canvas.drawLine(MARGIN_X, 42f, PAGE_W - MARGIN_X, 42f, linePaint)
 
-            // Footer
             canvas.drawLine(MARGIN_X, 804f, PAGE_W - MARGIN_X, 804f, linePaint)
             canvas.drawText("FitLog Personal Fitness Journal · Offline Export", MARGIN_X, 820f, mutedPaint)
             val pText = "Page $pageNum"
@@ -152,18 +165,7 @@ object PdfReportGenerator {
                 drawLine("No outdoor activities logged.", 6f, true)
             } else {
                 w.outdoorActivities.forEachIndexed { idx, a ->
-                    val desc = when (a.type) {
-                        OutdoorActivityType.CYCLING ->
-                            "${idx + 1}. Cycling — %.2f km".format(a.distanceKm ?: 0.0) +
-                                (a.durationMinutes?.let { " — $it min" } ?: "")
-                        OutdoorActivityType.WALKING ->
-                            "${idx + 1}. Walking — %.0f m — %.1f min".format(a.distanceMeters ?: 0.0, a.durationMinutes ?: 0.0)
-                        OutdoorActivityType.JOGGING ->
-                            "${idx + 1}. Jogging — %.0f m — %.1f min".format(a.distanceMeters ?: 0.0, a.durationMinutes ?: 0.0)
-                        OutdoorActivityType.RUNNING ->
-                            "${idx + 1}. Running — %.0f m — %.1f min".format(a.distanceMeters ?: 0.0, a.durationMinutes ?: 0.0)
-                    }
-                    drawLine(desc, 6f)
+                    drawLine(FitnessCalculations.formatEntryLine(idx, a), 6f)
                 }
             }
             y += 4f
@@ -186,7 +188,7 @@ object PdfReportGenerator {
             drawSection("Overall Daily Summary", false)
             drawRow(
                 "Outdoor",
-                "%.2f km · %.1f min".format(t.totalOutdoorDistanceKm, t.totalOutdoorTimeMin)
+                "%.2f km · %.1f min (walk/jog/run)".format(t.totalOutdoorDistanceKm, t.totalOutdoorTimeMin)
             )
             drawRow(
                 "Gym",
@@ -200,28 +202,187 @@ object PdfReportGenerator {
         }
     }
 
-    fun generateDayPdfFile(context: Context, workout: WorkoutEntity): File {
+    fun hasAllFilesAccess(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            true
+        }
+    }
+
+    fun createAllFilesAccessIntent(context: Context): Intent? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return runCatching {
+            Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:${context.packageName}")
+            )
+        }.getOrElse {
+            Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+        }
+    }
+
+    private fun findStorageRoots(context: Context): Pair<File?, File?> {
+        var sdRoot: File? = null
+        var primaryRoot: File? = null
+
+        val sm = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && sm != null) {
+            for (vol in sm.storageVolumes) {
+                if (vol.state != Environment.MEDIA_MOUNTED) continue
+                val dir = vol.directory ?: continue
+                if (vol.isRemovable && !vol.isPrimary && sdRoot == null) {
+                    sdRoot = dir
+                } else if (vol.isPrimary && primaryRoot == null) {
+                    primaryRoot = dir
+                }
+            }
+        }
+
+        if (sdRoot == null || primaryRoot == null) {
+            val appDirs = context.getExternalFilesDirs(null)
+            appDirs.forEachIndexed { idx, appDir ->
+                if (appDir != null) {
+                    val path = appDir.absolutePath
+                    val rootPath = path.substringBefore("/Android/data")
+                    if (rootPath.isNotBlank() && rootPath != path) {
+                        val candidate = File(rootPath)
+                        if (idx == 0 && primaryRoot == null) {
+                            primaryRoot = candidate
+                        } else if (idx > 0 && sdRoot == null && candidate.exists()) {
+                            sdRoot = candidate
+                        }
+                    }
+                }
+            }
+        }
+
+        if (primaryRoot == null) {
+            @Suppress("DEPRECATION")
+            primaryRoot = Environment.getExternalStorageDirectory()
+        }
+        return sdRoot to primaryRoot
+    }
+
+    private fun persistPdfBytes(context: Context, fileName: String, pdfBytes: ByteArray): PdfSaveResult {
+        val (sdRoot, primaryRoot) = findStorageRoots(context)
+
+        // Priority 1: SD card/fitness log/pdf
+        if (sdRoot != null) {
+            try {
+                val targetDir = File(sdRoot, "fitness log/pdf")
+                if (targetDir.exists() || targetDir.mkdirs()) {
+                    val outFile = File(targetDir, fileName)
+                    FileOutputStream(outFile).use { it.write(pdfBytes) }
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+                    return PdfSaveResult(
+                        fileName = fileName,
+                        displayLocation = "SD Card/fitness log/pdf/$fileName",
+                        contentUri = uri,
+                        usedExactFolder = true,
+                        usedSdCard = true
+                    )
+                }
+            } catch (_: Throwable) {
+                // Fall through cleanly
+            }
+        }
+
+        // Priority 2: Mobile storage/fitness log/pdf
+        if (primaryRoot != null) {
+            try {
+                val targetDir = File(primaryRoot, "fitness log/pdf")
+                if (targetDir.exists() || targetDir.mkdirs()) {
+                    val outFile = File(targetDir, fileName)
+                    FileOutputStream(outFile).use { it.write(pdfBytes) }
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+                    return PdfSaveResult(
+                        fileName = fileName,
+                        displayLocation = "Mobile storage/fitness log/pdf/$fileName",
+                        contentUri = uri,
+                        usedExactFolder = true,
+                        usedSdCard = false
+                    )
+                }
+            } catch (_: Throwable) {
+                // Scoped storage on Android 11+ without All Files Access -> save via MediaStore
+            }
+        }
+
+        // Priority 3 (Android 10-15 scoped storage fallback without special permissions):
+        // Try removable SD volume via MediaStore first, then internal primary Documents/fitness log/pdf
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val volumeNames = MediaStore.getExternalVolumeNames(context)
+            val sdVolume = volumeNames.firstOrNull { it != MediaStore.VOLUME_EXTERNAL_PRIMARY }
+            val orderedVolumes = listOfNotNull(sdVolume, MediaStore.VOLUME_EXTERNAL_PRIMARY)
+
+            for (vol in orderedVolumes) {
+                try {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, "Documents/fitness log/pdf")
+                    }
+                    val collection = MediaStore.Files.getContentUri(vol)
+                    val uri = context.contentResolver.insert(collection, values)
+                    if (uri != null) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(pdfBytes) }
+                        val isSd = vol != MediaStore.VOLUME_EXTERNAL_PRIMARY
+                        val labelPrefix = if (isSd) "SD Card/Documents" else "Mobile storage/Documents"
+                        return PdfSaveResult(
+                            fileName = fileName,
+                            displayLocation = "$labelPrefix/fitness log/pdf/$fileName",
+                            contentUri = uri,
+                            usedExactFolder = false,
+                            usedSdCard = isSd
+                        )
+                    }
+                } catch (_: Throwable) {
+                    // Try next volume
+                }
+            }
+        }
+
+        // Final guaranteed fallback in app cache
+        val dir = File(context.cacheDir, "reports").apply { mkdirs() }
+        val file = File(dir, fileName)
+        FileOutputStream(file).use { it.write(pdfBytes) }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        return PdfSaveResult(
+            fileName = fileName,
+            displayLocation = "App Cache/reports/$fileName",
+            contentUri = uri,
+            usedExactFolder = false,
+            usedSdCard = false
+        )
+    }
+
+    fun saveDayPdf(context: Context, workout: WorkoutEntity): PdfSaveResult {
         val doc = PdfDocument()
         val cursor = Cursor(doc, "Day ${workout.dayNumber} Report")
         cursor.drawTitle("Day ${workout.dayNumber} — Workout Summary", workout.date)
         cursor.drawDayBlock(workout)
         cursor.finish()
 
-        val dir = File(context.cacheDir, "reports").apply { mkdirs() }
-        val file = File(dir, "fitlog-day-${workout.dayNumber}-${workout.date}.pdf")
-        FileOutputStream(file).use { doc.writeTo(it) }
+        val baos = ByteArrayOutputStream()
+        doc.writeTo(baos)
         doc.close()
-        return file
+
+        return persistPdfBytes(
+            context,
+            "fitlog-day-${workout.dayNumber}-${workout.date}.pdf",
+            baos.toByteArray()
+        )
     }
 
-    fun generatePeriodPdfFile(
+    fun savePeriodPdf(
         context: Context,
         allWorkouts: List<WorkoutEntity>,
         title: String,
         startDate: String,
         endDate: String,
         slug: String
-    ): File {
+    ): PdfSaveResult {
         val report = FitnessCalculations.computeReport(allWorkouts, startDate, endDate)
         val doc = PdfDocument()
         val cursor = Cursor(doc, title)
@@ -248,15 +409,26 @@ object PdfReportGenerator {
         report.filteredWorkouts.forEach { cursor.drawDayBlock(it) }
 
         cursor.finish()
-        val dir = File(context.cacheDir, "reports").apply { mkdirs() }
-        val file = File(dir, "$slug.pdf")
-        FileOutputStream(file).use { doc.writeTo(it) }
+        val baos = ByteArrayOutputStream()
+        doc.writeTo(baos)
         doc.close()
-        return file
+
+        return persistPdfBytes(context, "$slug.pdf", baos.toByteArray())
     }
 
-    fun sharePdfFile(context: Context, file: File, title: String) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    fun openPdfUri(context: Context, uri: Uri) {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/pdf")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "Open PDF"))
+        }.onFailure {
+            sharePdfUri(context, uri, "FitLog PDF")
+        }
+    }
+
+    fun sharePdfUri(context: Context, uri: Uri, title: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)

@@ -3,11 +3,14 @@ package com.pacelog.fitness.ui.screens
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -36,6 +40,7 @@ import com.pacelog.fitness.data.UserProfileEntity
 import com.pacelog.fitness.domain.BackupExport
 import com.pacelog.fitness.domain.BackupPayload
 import com.pacelog.fitness.domain.BmiCalculator
+import com.pacelog.fitness.domain.PdfReportGenerator
 
 @Composable
 fun ProfileSettingsScreen(
@@ -47,10 +52,11 @@ fun ProfileSettingsScreen(
     onRestoreBackup: (BackupPayload) -> Unit
 ) {
     val context = LocalContext.current
-    var dob by remember(profile) { mutableStateOf(profile.dateOfBirth) }
-    var weight by remember(profile) { mutableStateOf(profile.weightKg.toString()) }
-    var height by remember(profile) { mutableStateOf(profile.heightCm.toString()) }
+    var dob by remember(profile.dateOfBirth) { mutableStateOf(profile.dateOfBirth) }
+    var weight by remember(profile.weightKg) { mutableStateOf(profile.weightKg.toString()) }
+    var height by remember(profile.heightCm) { mutableStateOf(profile.heightCm.toString()) }
     var status by remember { mutableStateOf("") }
+    var hasExactAccess by remember { mutableStateOf(PdfReportGenerator.hasAllFilesAccess()) }
 
     val bmiResult = remember(dob, weight, height, profile.sex) {
         val w = weight.toDoubleOrNull()
@@ -103,23 +109,32 @@ fun ProfileSettingsScreen(
 
         Card(
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = dob, onValueChange = { dob = it }, label = { Text("Date of birth") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = dob,
+                    onValueChange = { dob = it },
+                    label = { Text("Date of birth (YYYY-MM-DD)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = weight,
-                        onValueChange = { weight = it },
+                        onValueChange = { weight = it.replace(',', '.') },
                         label = { Text("Weight (kg)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = height,
-                        onValueChange = { height = it },
+                        onValueChange = { height = it.replace(',', '.') },
                         label = { Text("Height (cm)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -134,22 +149,33 @@ fun ProfileSettingsScreen(
                         onSaveProfile(dob, w, h, profile.sex)
                         status = "Profile updated."
                     },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Save Profile") }
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                ) { Text("Save Profile", maxLines = 1, softWrap = false) }
             }
         }
 
         Card(
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Theme", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeMode.entries.forEach { mode ->
-                        OutlinedButton(onClick = { onSetTheme(mode) }, modifier = Modifier.weight(1f)) {
-                            Text(mode.name.lowercase().replaceFirstChar { it.uppercase() })
-                        }
+                        FilterChip(
+                            selected = profile.themeMode == mode,
+                            onClick = { onSetTheme(mode) },
+                            label = {
+                                Text(
+                                    mode.name.lowercase().replaceFirstChar { it.uppercase() },
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -157,19 +183,60 @@ fun ProfileSettingsScreen(
 
         Card(
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("PDF Save Location", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Priority 1: SD Card/fitness log/pdf\nPriority 2: Mobile storage/fitness log/pdf (when SD card isn't inserted)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!hasExactAccess) {
+                    OutlinedButton(
+                        onClick = {
+                            PdfReportGenerator.createAllFilesAccessIntent(context)?.let { context.startActivity(it) }
+                            hasExactAccess = PdfReportGenerator.hasAllFilesAccess()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Allow Exact /fitness log/pdf Access", maxLines = 1, softWrap = false)
+                    }
+                } else {
+                    Text(
+                        "Direct /fitness log/pdf folder access is active.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Local Backup & Export", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                OutlinedButton(onClick = { jsonExportLauncher.launch("pacelog-backup.json") }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Export JSON Backup")
-                }
-                OutlinedButton(onClick = { csvExportLauncher.launch("pacelog-history.csv") }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Export CSV History")
-                }
-                OutlinedButton(onClick = { jsonImportLauncher.launch(arrayOf("application/json")) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Import & Restore JSON Backup")
-                }
+                OutlinedButton(
+                    onClick = { jsonExportLauncher.launch("fitlog-backup.json") },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Export JSON Backup", maxLines = 1, softWrap = false) }
+                OutlinedButton(
+                    onClick = { csvExportLauncher.launch("fitlog-history.csv") },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Export CSV History", maxLines = 1, softWrap = false) }
+                OutlinedButton(
+                    onClick = { jsonImportLauncher.launch(arrayOf("application/json")) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Import & Restore JSON Backup", maxLines = 1, softWrap = false) }
                 if (status.isNotEmpty()) {
                     Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }

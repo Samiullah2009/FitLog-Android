@@ -1,11 +1,14 @@
 package com.pacelog.fitness.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +31,7 @@ import com.pacelog.fitness.data.UserProfileEntity
 import com.pacelog.fitness.data.WorkoutEntity
 import com.pacelog.fitness.domain.FitnessCalculations
 import com.pacelog.fitness.domain.ReportPeriod
+import com.pacelog.fitness.domain.ScheduleData
 import java.time.LocalDate
 
 @Composable
@@ -37,13 +41,16 @@ fun DashboardScreen(
     onQuickLogToday: () -> Unit,
     onLogMissedDay: () -> Unit,
     onOpenWorkout: (WorkoutEntity) -> Unit,
-    onOpenReports: () -> Unit
+    onOpenReports: () -> Unit,
+    onOpenSchedule: () -> Unit
 ) {
     val todayStr = LocalDate.now().toString()
     val todayWorkout = remember(workouts, todayStr) { workouts.find { it.date == todayStr } }
     val nextDayNumber = remember(workouts, todayStr) {
         if (workouts.isEmpty()) 1 else workouts.count { it.date < todayStr } + 1
     }
+    val activeDayNum = todayWorkout?.dayNumber ?: nextDayNumber
+    val todayPlan = remember(activeDayNum) { ScheduleData.days.find { it.day == activeDayNum } }
     val weekly = remember(workouts, todayStr) {
         val (s, e) = FitnessCalculations.resolvePeriod(ReportPeriod.WEEKLY, "", "")
         FitnessCalculations.computeReport(workouts, s, e)
@@ -55,11 +62,12 @@ fun DashboardScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Card(
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(todayStr, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -75,20 +83,34 @@ fun DashboardScreen(
                 if (todayWorkout != null) {
                     val t = FitnessCalculations.computeDayTotals(todayWorkout)
                     Text(
-                        "Outdoor %.2f km (%.1f min) · Gym ${t.totalGymSets} sets (${t.totalGymReps} reps)".format(
-                            t.totalOutdoorDistanceKm, t.totalOutdoorTimeMin
-                        ),
+                        "Outdoor ${FitnessCalculations.formatCompactNumber(t.totalOutdoorDistanceKm, 2)} km · Gym ${t.totalGymSets} sets (${t.totalGymReps} reps)",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onQuickLogToday, modifier = Modifier.weight(1f)) {
-                        Text(if (todayWorkout != null) "View / Edit Today" else if (workouts.isEmpty()) "Start Day 1" else "Log Today")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = onQuickLogToday,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                    ) {
+                        Text(
+                            if (todayWorkout != null) "View / Edit Today"
+                            else if (workouts.isEmpty()) "Start Day 1"
+                            else "Log Today",
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                     if (workouts.isNotEmpty()) {
-                        OutlinedButton(onClick = onLogMissedDay) {
-                            Text("Missed Day")
+                        OutlinedButton(
+                            onClick = onLogMissedDay,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.heightIn(min = 46.dp)
+                        ) {
+                            Text("Missed Day", maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -97,15 +119,53 @@ fun DashboardScreen(
 
         Card(
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (todayPlan != null) "Schedule · Day ${todayPlan.day}" else "25-Day Running Schedule",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    TextButton(onClick = onOpenSchedule) {
+                        Text("Open Schedule", maxLines = 1, softWrap = false)
+                    }
+                }
+                if (todayPlan != null) {
+                    Text(todayPlan.sessionFocus, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(todayPlan.prescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Text(
+                        "1.6 km Running Test Plan (Days 3–25) · Target cutoff < 7:59",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text("7-Day Progress", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = onOpenReports) { Text("Reports & PDF") }
+                    TextButton(onClick = onOpenReports) { Text("Reports & PDF", maxLines = 1, softWrap = false) }
                 }
                 Text(
-                    "${weekly.recordedDays} recorded days · Outdoor %.1f km · Gym ${weekly.totalGymSets} sets (${weekly.totalInclinedPushups + weekly.totalKneePushups} push-ups)"
+                    "${weekly.recordedDays} recorded days · Outdoor %.2f km · Gym ${weekly.totalGymSets} sets (${weekly.totalInclinedPushups + weekly.totalKneePushups} push-ups)"
                         .format(weekly.totalOutdoorDistanceKm),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -120,7 +180,8 @@ fun DashboardScreen(
 
         Card(
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Recent Activity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

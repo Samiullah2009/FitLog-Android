@@ -1,12 +1,16 @@
 package com.pacelog.fitness.domain
 
+import com.pacelog.fitness.data.DistanceUnit
+import com.pacelog.fitness.data.DurationUnit
 import com.pacelog.fitness.data.GymExerciseType
 import com.pacelog.fitness.data.GymMeasurementType
+import com.pacelog.fitness.data.OutdoorActivityEntry
 import com.pacelog.fitness.data.OutdoorActivityType
 import com.pacelog.fitness.data.WorkoutEntity
 import com.pacelog.fitness.data.migrateLegacyWorkout
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 data class DayTotals(
     val outdoorEntriesCount: Int,
@@ -95,7 +99,6 @@ object FitnessCalculations {
     fun computeDayTotals(raw: WorkoutEntity): DayTotals {
         val w = migrateLegacyWorkout(raw)
         var cycKm = 0.0
-        var cycMin = 0.0
         var walkM = 0.0
         var walkMin = 0.0
         var jogM = 0.0
@@ -104,22 +107,22 @@ object FitnessCalculations {
         var runMin = 0.0
 
         for (act in w.outdoorActivities) {
+            val dKm = act.totalDistanceKm()
+            val dM = act.totalDistanceMeters()
+            val tMin = act.totalDurationMinutes()
             when (act.type) {
-                OutdoorActivityType.CYCLING -> {
-                    cycKm += act.distanceKm ?: 0.0
-                    cycMin += act.durationMinutes ?: 0.0
-                }
+                OutdoorActivityType.CYCLING -> cycKm += dKm
                 OutdoorActivityType.WALKING -> {
-                    walkM += act.distanceMeters ?: 0.0
-                    walkMin += act.durationMinutes ?: 0.0
+                    walkM += dM
+                    walkMin += tMin
                 }
                 OutdoorActivityType.JOGGING -> {
-                    jogM += act.distanceMeters ?: 0.0
-                    jogMin += act.durationMinutes ?: 0.0
+                    jogM += dM
+                    jogMin += tMin
                 }
                 OutdoorActivityType.RUNNING -> {
-                    runM += act.distanceMeters ?: 0.0
-                    runMin += act.durationMinutes ?: 0.0
+                    runM += dM
+                    runMin += tMin
                 }
             }
         }
@@ -168,7 +171,7 @@ object FitnessCalculations {
         return DayTotals(
             outdoorEntriesCount = w.outdoorActivities.size,
             cyclingKm = cycKm,
-            cyclingTimeMin = cycMin,
+            cyclingTimeMin = 0.0,
             walkingDistanceM = walkM,
             walkingTimeMin = walkMin,
             walkingPaceMinPerKm = if (walkKm > 0 && walkMin > 0) walkMin / walkKm else null,
@@ -180,7 +183,7 @@ object FitnessCalculations {
             runningPaceMinPerKm = if (runKm > 0 && runMin > 0) runMin / runKm else null,
             runningSpeedKmh = if (runKm > 0 && runMin > 0) runKm / (runMin / 60.0) else null,
             totalOutdoorDistanceKm = cycKm + walkKm + jogKm + runKm,
-            totalOutdoorTimeMin = cycMin + walkMin + jogMin + runMin,
+            totalOutdoorTimeMin = walkMin + jogMin + runMin,
             gymEntriesCount = w.gymExercises.size,
             totalGymSets = totalSets,
             inclinedReps = incReps,
@@ -197,10 +200,38 @@ object FitnessCalculations {
         )
     }
 
+    fun formatCompactNumber(value: Double, maxDecimals: Int = 2): String {
+        if (!value.isFinite() || value == 0.0) return "0"
+        val formatted = String.format(Locale.US, "%.${maxDecimals}f", value)
+        return formatted.trimEnd('0').trimEnd('.')
+    }
+
+    fun formatEntryLine(idx: Int, a: OutdoorActivityEntry): String {
+        val label = a.type.name.lowercase().replaceFirstChar { it.uppercase() }
+        val distUnit = a.resolvedDistanceUnit()
+        val distVal = a.displayDistanceValue()
+        val distStr = if (distUnit == DistanceUnit.KM) {
+            "${formatCompactNumber(distVal, 3)} km"
+        } else {
+            "${formatCompactNumber(distVal, 2)} m"
+        }
+        if (a.type == OutdoorActivityType.CYCLING) {
+            return "${idx + 1}. $label — $distStr"
+        }
+        val durUnit = a.resolvedDurationUnit()
+        val durVal = a.displayDurationValue()
+        val durStr = if (durUnit == DurationUnit.SEC) {
+            "${formatCompactNumber(durVal, 1)} sec"
+        } else {
+            "${formatCompactNumber(durVal, 2)} min"
+        }
+        return "${idx + 1}. $label — $distStr · $durStr"
+    }
+
     fun formatPace(minPerKm: Double?): String {
         if (minPerKm == null || !minPerKm.isFinite() || minPerKm <= 0) return "—"
         val totalSec = kotlin.math.round(minPerKm * 60).toInt()
-        return "%d:%02d /km".format(totalSec / 60, totalSec % 60)
+        return "%d:%02d /km".format(Locale.US, totalSec / 60, totalSec % 60)
     }
 
     fun formatDurationSeconds(seconds: Int): String {
@@ -230,7 +261,15 @@ object FitnessCalculations {
             ReportPeriod.LAST_30 -> today.minusDays(29).toString() to endStr
             ReportPeriod.WEEKLY -> today.minusDays(6).toString() to endStr
             ReportPeriod.MONTHLY -> today.withDayOfMonth(1).toString() to endStr
-            ReportPeriod.CUSTOM -> if (customStart <= customEnd) customStart to customEnd else customEnd to customStart
+            ReportPeriod.CUSTOM -> {
+                val validStart = runCatching { LocalDate.parse(customStart) }.getOrNull()
+                val validEnd = runCatching { LocalDate.parse(customEnd) }.getOrNull()
+                if (validStart != null && validEnd != null) {
+                    if (!validStart.isAfter(validEnd)) customStart to customEnd else customEnd to customStart
+                } else {
+                    today.minusDays(13).toString() to endStr
+                }
+            }
         }
     }
 

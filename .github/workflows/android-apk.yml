@@ -51,19 +51,19 @@ jobs:
       - name: Prepare APK artifacts
         run: |
           mkdir -p dist-apk
-          cp app/build/outputs/apk/debug/*.apk dist-apk/FitLog-debug.apk
+          cp app/build/outputs/apk/debug/*.apk dist-apk/FitLog-v2.00-debug.apk
           cp app/build/outputs/apk/release/*.apk dist-apk/
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FitLog-Debug-APK
-          path: dist-apk/FitLog-debug.apk
+          name: FitLog-v2.00-Debug-APK
+          path: dist-apk/FitLog-v2.00-debug.apk
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FitLog-Release-APK
+          name: FitLog-v2.00-Release-APK
           path: app/build/outputs/apk/release/*.apk
 
       - name: Publish APK Release
@@ -71,8 +71,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v1.0.${GITHUB_RUN_NUMBER}"
+          TAG="v2.00.${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" dist-apk/*.apk \
-            --title "FitLog Android $TAG" \
-            --notes "Automated build of FitLog Debug (ready to install) and Release APKs." || \
+            --title "FitLog Android v2.00 ($TAG)" \
+            --notes "FitLog v2.00 APK: fixed button layouts, one-time onboarding persistence, unit selection + 0.x decimal inputs, cycling distance-only, SD/Mobile fitness log/pdf saving, auto-hiding system nav bar, light theme default, and 25-day Schedule plan." || \
           gh release upload "$TAG" dist-apk/*.apk --clobber

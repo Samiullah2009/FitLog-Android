@@ -1,6 +1,8 @@
 package com.pacelog.fitness
 
 import com.pacelog.fitness.data.BiologicalSex
+import com.pacelog.fitness.data.DistanceUnit
+import com.pacelog.fitness.data.DurationUnit
 import com.pacelog.fitness.data.GymExerciseEntry
 import com.pacelog.fitness.data.GymExerciseType
 import com.pacelog.fitness.data.GymMeasurementType
@@ -11,6 +13,7 @@ import com.pacelog.fitness.data.WorkoutEntity
 import com.pacelog.fitness.data.migrateLegacyWorkout
 import com.pacelog.fitness.domain.BmiCalculator
 import com.pacelog.fitness.domain.FitnessCalculations
+import com.pacelog.fitness.domain.ScheduleData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,18 +72,17 @@ class FitnessCalculationsTest {
     }
 
     @Test
-    fun twoSessionSequencedWorkout_calculatesOutdoorAndGymIndependently() {
+    fun twoSessionSequencedWorkout_calculatesUnitsAndZeroPointDecimalsCorrectly() {
         val w = WorkoutEntity(
             id = "2",
             dayNumber = 1,
             date = "2026-12-02",
             outdoorActivities = listOf(
-                OutdoorActivityEntry("o1", OutdoorActivityType.CYCLING, distanceKm = 3.0),
-                OutdoorActivityEntry("o2", OutdoorActivityType.WALKING, distanceMeters = 1000.0, durationMinutes = 12.0),
-                OutdoorActivityEntry("o3", OutdoorActivityType.JOGGING, distanceMeters = 200.0, durationMinutes = 2.0),
-                OutdoorActivityEntry("o4", OutdoorActivityType.WALKING, distanceMeters = 500.0, durationMinutes = 6.0),
-                OutdoorActivityEntry("o5", OutdoorActivityType.RUNNING, distanceMeters = 400.0, durationMinutes = 3.0),
-                OutdoorActivityEntry("o6", OutdoorActivityType.CYCLING, distanceKm = 2.0)
+                OutdoorActivityEntry("o1", OutdoorActivityType.CYCLING, distanceKm = 0.75, distanceUnit = DistanceUnit.KM),
+                OutdoorActivityEntry("o2", OutdoorActivityType.CYCLING, distanceMeters = 500.0, distanceUnit = DistanceUnit.M),
+                OutdoorActivityEntry("o3", OutdoorActivityType.WALKING, distanceKm = 0.5, distanceUnit = DistanceUnit.KM, durationMinutes = 6.5, durationUnit = DurationUnit.MIN),
+                OutdoorActivityEntry("o4", OutdoorActivityType.JOGGING, distanceMeters = 200.0, distanceUnit = DistanceUnit.M, durationSeconds = 90.0, durationUnit = DurationUnit.SEC),
+                OutdoorActivityEntry("o5", OutdoorActivityType.RUNNING, distanceKm = 0.4, distanceUnit = DistanceUnit.KM, durationMinutes = 1.9, durationUnit = DurationUnit.MIN)
             ),
             gymExercises = listOf(
                 GymExerciseEntry("g1", GymExerciseType.PLANK, "Plank", GymMeasurementType.DURATION_SECONDS, listOf(45, 45))
@@ -89,10 +91,21 @@ class FitnessCalculationsTest {
             updatedAt = "2026-12-02T08:00:00Z"
         )
         val t = FitnessCalculations.computeDayTotals(w)
-        assertEquals(5.0, t.cyclingKm, 0.01)
-        assertEquals(1500.0, t.walkingDistanceM, 0.01)
+        assertEquals(1.25, t.cyclingKm, 0.001)
+        assertEquals(0.0, t.cyclingTimeMin, 0.001)
+        assertEquals(500.0, t.walkingDistanceM, 0.01)
+        assertEquals(6.5, t.walkingTimeMin, 0.01)
         assertEquals(200.0, t.joggingDistanceM, 0.01)
+        assertEquals(1.5, t.joggingTimeMin, 0.01)
         assertEquals(400.0, t.runningDistanceM, 0.01)
         assertEquals(90, t.plankSeconds)
+    }
+
+    @Test
+    fun schedulePlan_containsAllDays3To25() {
+        assertEquals(23, ScheduleData.days.size)
+        assertEquals(3, ScheduleData.days.first().day)
+        assertEquals(25, ScheduleData.days.last().day)
+        assertTrue(ScheduleData.days.last().isTestDay)
     }
 }
