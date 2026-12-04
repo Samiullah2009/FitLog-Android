@@ -14,8 +14,8 @@ android {
         applicationId = "com.pacelog.fitness"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.00"
+        versionCode = 3
+        versionName = "2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -34,6 +34,7 @@ android {
 
     buildTypes {
         release {
+            isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -62,11 +63,14 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = false
     }
 
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/*.version"
+            excludes += "/kotlin/**"
         }
     }
 }

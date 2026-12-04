@@ -1,6 +1,7 @@
 package com.pacelog.fitness.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,117 +34,186 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pacelog.fitness.data.WorkoutEntity
-import com.pacelog.fitness.domain.FitnessCalculations
 import com.pacelog.fitness.domain.PdfReportGenerator
 import com.pacelog.fitness.domain.PdfSaveResult
+import com.pacelog.fitness.ui.WorkoutUiItem
+import com.pacelog.fitness.ui.theme.FitColors
+import com.pacelog.fitness.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
 fun HistoryScreen(
-    workouts: List<WorkoutEntity>,
+    workoutItems: List<WorkoutUiItem>,
     onOpenWorkout: (WorkoutEntity) -> Unit,
     onLogMissedDay: () -> Unit
 ) {
+    val isDark = LocalIsDarkTheme.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var savedPdf by remember { mutableStateOf<PdfSaveResult?>(null) }
 
-    val filtered = remember(workouts, query) {
+    val filtered = remember(workoutItems, query) {
         val q = query.trim().lowercase()
-        workouts.filter { w ->
-            q.isEmpty() || "day ${w.dayNumber}".contains(q) || w.date.contains(q)
-        }.sortedByDescending { it.date }
+        workoutItems.filter { item ->
+            q.isEmpty() || "day ${item.workout.dayNumber}".contains(q) || item.workout.date.contains(q)
+        }.sortedByDescending { it.workout.date }
     }
 
-    Column(
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Workout History", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            OutlinedButton(
-                onClick = onLogMissedDay,
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        item(key = "header", contentType = "header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(if (workouts.isEmpty()) "Create Day 1" else "Add Missed Day", maxLines = 1, softWrap = false)
+                Column {
+                    Text("Workout History", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        "${workoutItems.size} logged days",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Button(
+                    onClick = onLogMissedDay,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Text(if (workoutItems.isEmpty()) "Create Day 1" else "+ Missed Day", maxLines = 1, softWrap = false)
+                }
             }
         }
 
-        savedPdf?.let { pdf ->
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Saved: ${pdf.displayLocation}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { PdfReportGenerator.openPdfUri(context, pdf.contentUri) },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) { Text("Open", maxLines = 1, softWrap = false) }
-                        OutlinedButton(
-                            onClick = { PdfReportGenerator.sharePdfUri(context, pdf.contentUri, pdf.fileName) },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) { Text("Share", maxLines = 1, softWrap = false) }
-                        TextButton(onClick = { savedPdf = null }) { Text("Dismiss", maxLines = 1, softWrap = false) }
+        if (savedPdf != null) {
+            item(key = "pdf_banner", contentType = "banner") {
+                val pdf = savedPdf!!
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isDark) FitColors.EmeraldSoftDark else FitColors.EmeraldSoft,
+                    border = BorderStroke(1.dp, FitColors.EmeraldHero)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Saved: ${pdf.displayLocation}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { PdfReportGenerator.openPdfUri(context, pdf.contentUri) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) { Text("Open", maxLines = 1, softWrap = false) }
+                            OutlinedButton(
+                                onClick = { PdfReportGenerator.sharePdfUri(context, pdf.contentUri, pdf.fileName) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) { Text("Share", maxLines = 1, softWrap = false) }
+                            TextButton(onClick = { savedPdf = null }) { Text("Dismiss", maxLines = 1, softWrap = false) }
+                        }
                     }
                 }
             }
         }
 
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            label = { Text("Search by Day # or YYYY-MM-DD") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
+        item(key = "search", contentType = "search") {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Search by Day # or YYYY-MM-DD") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(filtered, key = { it.id }) { w ->
-                val t = FitnessCalculations.computeDayTotals(w)
+        if (filtered.isEmpty()) {
+            item(key = "empty", contentType = "empty") {
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    elevation = CardDefaults.cardElevation(0.dp)
+                ) {
+                    Text(
+                        if (workoutItems.isEmpty()) "No workouts logged yet." else "No matching workout days.",
+                        modifier = Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            items(filtered, key = { it.workout.id }, contentType = { "history_row" }) { item ->
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    elevation = CardDefaults.cardElevation(0.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenWorkout(w) }
+                        .clickable { onOpenWorkout(item.workout) }
                 ) {
                     Row(
-                        modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                        modifier = Modifier.padding(14.dp).fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Day ${w.dayNumber} · ${w.date}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "Outdoor %.2f km · Gym ${t.totalGymSets} sets".format(t.totalOutdoorDistanceKm),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (isDark) FitColors.EmeraldSoftDark else FitColors.EmeraldSoft
+                                ) {
+                                    Text(
+                                        "DAY ${item.workout.dayNumber}",
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = FitColors.EmeraldHero,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(item.workout.date, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (isDark) FitColors.BlueSoftDark else FitColors.BlueSoft
+                                ) {
+                                    Text(
+                                        item.outdoorSummaryLine,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = FitColors.BlueOutdoor,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (isDark) FitColors.AmberSoftDark else FitColors.AmberSoft
+                                ) {
+                                    Text(
+                                        item.gymSummaryLine,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = FitColors.AmberGym,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                         }
                         TextButton(
                             onClick = {
                                 scope.launch {
                                     savedPdf = withContext(Dispatchers.IO) {
-                                        PdfReportGenerator.saveDayPdf(context, w)
+                                        PdfReportGenerator.saveDayPdf(context, item.workout)
                                     }
                                 }
                             },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                        ) { Text("Save PDF", maxLines = 1, softWrap = false) }
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                        ) { Text("Save PDF", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold) }
                     }
                 }
             }

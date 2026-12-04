@@ -1,5 +1,6 @@
 package com.pacelog.fitness.domain
 
+import androidx.compose.runtime.Immutable
 import com.pacelog.fitness.data.DistanceUnit
 import com.pacelog.fitness.data.DurationUnit
 import com.pacelog.fitness.data.GymExerciseType
@@ -12,6 +13,7 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
+@Immutable
 data class DayTotals(
     val outdoorEntriesCount: Int,
     val cyclingKm: Double,
@@ -55,6 +57,7 @@ enum class ReportPeriod(val label: String) {
     CUSTOM("Custom")
 }
 
+@Immutable
 data class ReportSummary(
     val startDate: String,
     val endDate: String,

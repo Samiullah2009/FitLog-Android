@@ -2,6 +2,7 @@ package com.pacelog.fitness.ui
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pacelog.fitness.data.BiologicalSex
@@ -12,22 +13,36 @@ import com.pacelog.fitness.data.WorkoutEntity
 import com.pacelog.fitness.data.migrateLegacyWorkout
 import com.pacelog.fitness.domain.BackupExport
 import com.pacelog.fitness.domain.BackupPayload
+import com.pacelog.fitness.domain.DayTotals
+import com.pacelog.fitness.domain.FitnessCalculations
+import com.pacelog.fitness.domain.ReportPeriod
+import com.pacelog.fitness.domain.ReportSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.LocalDate
 
 sealed interface ProfileUiState {
     data object Loading : ProfileUiState
     data object NeedsOnboarding : ProfileUiState
     data class Ready(val profile: UserProfileEntity) : ProfileUiState
 }
+
+@Immutable
+data class WorkoutUiItem(
+    val workout: WorkoutEntity,
+    val totals: DayTotals,
+    val outdoorSummaryLine: String,
+    val gymSummaryLine: String
+)
 
 class PaceLogViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("fitlog_prefs", Context.MODE_PRIVATE)
@@ -40,9 +55,42 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
     )
     val profileState: StateFlow<ProfileUiState> = _profileState.asStateFlow()
 
+    // Pre-computed on Dispatchers.Default so scrolling never calculates totals on the UI thread
     val workouts: StateFlow<List<WorkoutEntity>> = workoutDao.observeAllWorkouts()
         .map { list -> list.map { migrateLegacyWorkout(it) } }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val workoutUiItems: StateFlow<List<WorkoutUiItem>> = workouts
+        .map { list ->
+            list.map { w ->
+                val t = FitnessCalculations.computeDayTotals(w)
+                WorkoutUiItem(
+                    workout = w,
+                    totals = t,
+                    outdoorSummaryLine = "${FitnessCalculations.formatCompactNumber(t.totalOutdoorDistanceKm, 2)} km outdoor",
+                    gymSummaryLine = "${t.totalGymSets} sets · ${t.totalGymReps} reps"
+                )
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val weeklySummary: StateFlow<ReportSummary> = workouts
+        .map { list ->
+            val (s, e) = FitnessCalculations.resolvePeriod(ReportPeriod.WEEKLY, "", "", LocalDate.now())
+            FitnessCalculations.computeReport(list, s, e)
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            FitnessCalculations.computeReport(
+                emptyList(),
+                LocalDate.now().minusDays(6).toString(),
+                LocalDate.now().toString()
+            )
+        )
 
     private val _completedPlanDays = MutableStateFlow<Set<Int>>(loadCompletedPlanDays())
     val completedPlanDays: StateFlow<Set<Int>> = _completedPlanDays.asStateFlow()
@@ -58,8 +106,6 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
                     if (cached != null) {
                         withContext(Dispatchers.IO) { profileDao.upsertProfile(cached) }
                         _profileState.value = ProfileUiState.Ready(cached)
-                    } else if (!prefs.getBoolean(KEY_ONBOARDING_DONE, false)) {
-                        _profileState.value = ProfileUiState.NeedsOnboarding
                     } else {
                         _profileState.value = ProfileUiState.NeedsOnboarding
                     }

@@ -1,6 +1,7 @@
 package com.pacelog.fitness.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,203 +11,424 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pacelog.fitness.data.UserProfileEntity
 import com.pacelog.fitness.data.WorkoutEntity
+import com.pacelog.fitness.domain.BmiCalculator
 import com.pacelog.fitness.domain.FitnessCalculations
-import com.pacelog.fitness.domain.ReportPeriod
+import com.pacelog.fitness.domain.ReportSummary
 import com.pacelog.fitness.domain.ScheduleData
+import com.pacelog.fitness.ui.WorkoutUiItem
+import com.pacelog.fitness.ui.theme.FitColors
+import com.pacelog.fitness.ui.theme.LocalIsDarkTheme
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 @Composable
 fun DashboardScreen(
     profile: UserProfileEntity,
-    workouts: List<WorkoutEntity>,
+    workoutItems: List<WorkoutUiItem>,
+    weeklySummary: ReportSummary,
     onQuickLogToday: () -> Unit,
     onLogMissedDay: () -> Unit,
     onOpenWorkout: (WorkoutEntity) -> Unit,
     onOpenReports: () -> Unit,
     onOpenSchedule: () -> Unit
 ) {
-    val todayStr = LocalDate.now().toString()
-    val todayWorkout = remember(workouts, todayStr) { workouts.find { it.date == todayStr } }
-    val nextDayNumber = remember(workouts, todayStr) {
-        if (workouts.isEmpty()) 1 else workouts.count { it.date < todayStr } + 1
+    val isDark = LocalIsDarkTheme.current
+    val todayStr = remember { LocalDate.now().toString() }
+    val todayItem = remember(workoutItems, todayStr) { workoutItems.find { it.workout.date == todayStr } }
+    val nextDayNumber = remember(workoutItems, todayStr) {
+        if (workoutItems.isEmpty()) 1 else workoutItems.count { it.workout.date < todayStr } + 1
     }
-    val activeDayNum = todayWorkout?.dayNumber ?: nextDayNumber
+    val activeDayNum = todayItem?.workout?.dayNumber ?: nextDayNumber
     val todayPlan = remember(activeDayNum) { ScheduleData.days.find { it.day == activeDayNum } }
-    val weekly = remember(workouts, todayStr) {
-        val (s, e) = FitnessCalculations.resolvePeriod(ReportPeriod.WEEKLY, "", "")
-        FitnessCalculations.computeReport(workouts, s, e)
+    val recent = remember(workoutItems) { workoutItems.sortedByDescending { it.workout.date }.take(4) }
+    val bmi = remember(profile) {
+        runCatching { BmiCalculator.calculate(profile.dateOfBirth, profile.weightKg, profile.heightCm, profile.sex) }.getOrNull()
     }
-    val recent = remember(workouts) { workouts.sortedByDescending { it.date }.take(4) }
 
-    Column(
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(todayStr, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    when {
-                        todayWorkout != null -> "Day ${todayWorkout.dayNumber}"
-                        workouts.isEmpty() -> "Ready for Day 1"
-                        else -> "Day $nextDayNumber"
-                    },
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                if (todayWorkout != null) {
-                    val t = FitnessCalculations.computeDayTotals(todayWorkout)
-                    Text(
-                        "Outdoor ${FitnessCalculations.formatCompactNumber(t.totalOutdoorDistanceKm, 2)} km · Gym ${t.totalGymSets} sets (${t.totalGymReps} reps)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = onQuickLogToday,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+        // 1. Vibrant Emerald Hero Card
+        item(key = "hero", contentType = "hero") {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = FitColors.EmeraldHero),
+                elevation = CardDefaults.cardElevation(0.dp)
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = FitColors.EmeraldHeroDark
+                        ) {
+                            Text(
+                                todayStr,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color.White
+                        ) {
+                            Text(
+                                if (todayItem != null) "SAVED TODAY" else "FITLOG",
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FitColors.EmeraldInk,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Text(
+                        when {
+                            todayItem != null -> "Day ${todayItem.workout.dayNumber}"
+                            workoutItems.isEmpty() -> "Ready for Day 1"
+                            else -> "Day $nextDayNumber"
+                        },
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    if (todayItem != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = FitColors.EmeraldHeroDark,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    todayItem.outdoorSummaryLine,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = FitColors.EmeraldHeroDark,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    todayItem.gymSummaryLine,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    } else {
                         Text(
-                            if (todayWorkout != null) "View / Edit Today"
-                            else if (workouts.isEmpty()) "Start Day 1"
-                            else "Log Today",
-                            maxLines = 1,
-                            softWrap = false
+                            if (workoutItems.isEmpty()) "Choose your Day 1 date and record Session 1 (Outdoor) + Session 2 (Gym)."
+                            else "Log today's Outdoor & Gym sessions to keep your streak moving.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White
                         )
                     }
-                    if (workouts.isNotEmpty()) {
-                        OutlinedButton(
-                            onClick = onLogMissedDay,
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = onQuickLogToday,
                             shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = FitColors.EmeraldInk
+                            ),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                            modifier = Modifier.heightIn(min = 46.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
                         ) {
-                            Text("Missed Day", maxLines = 1, softWrap = false)
+                            Text(
+                                if (todayItem != null) "View / Edit Today"
+                                else if (workoutItems.isEmpty()) "Start Day 1"
+                                else "Log Today",
+                                maxLines = 1,
+                                softWrap = false,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (workoutItems.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = onLogMissedDay,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, Color.White),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.heightIn(min = 46.dp)
+                            ) {
+                                Text("Missed Day", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
             }
         }
 
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        if (todayPlan != null) "Schedule · Day ${todayPlan.day}" else "25-Day Running Schedule",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    TextButton(onClick = onOpenSchedule) {
-                        Text("Open Schedule", maxLines = 1, softWrap = false)
+        // 2. Neat Today's Schedule Preview Card
+        item(key = "schedule_preview", contentType = "card") {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                elevation = CardDefaults.cardElevation(0.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isDark) FitColors.BlueSoftDark else FitColors.BlueSoft
+                            ) {
+                                Text(
+                                    if (todayPlan != null) "DAY ${todayPlan.day} PLAN" else "25-DAY PLAN",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = FitColors.BlueOutdoor,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                todayPlan?.sessionFocus ?: "1.6 km Running Test",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        TextButton(onClick = onOpenSchedule, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                            Text("Schedule →", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    if (todayPlan != null) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isDark) FitColors.SlateSoftDark else FitColors.SlateSoft
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                todayPlan.warmUp?.let {
+                                    Text("Warm-up: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("Workout: ${todayPlan.mainWorkout}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                todayPlan.targetPace?.let {
+                                    Text("Pace: $it", style = MaterialTheme.typography.bodySmall, color = FitColors.BlueOutdoor, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            "Days 3–25 countdown plan for 1.6 km under 7:59 cutoff.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
-                if (todayPlan != null) {
-                    Text(todayPlan.sessionFocus, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Text(todayPlan.prescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
+            }
+        }
+
+        // 3. Vibrant 7-Day Progress Grid
+        item(key = "weekly_progress", contentType = "card") {
+            val totalWalkJogRunM = (weeklySummary.totalWalkingDistanceM + weeklySummary.totalJoggingDistanceM + weeklySummary.totalRunningDistanceM).roundToInt()
+            val totalPushups = weeklySummary.totalInclinedPushups + weeklySummary.totalKneePushups
+
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                elevation = CardDefaults.cardElevation(0.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("7-Day Progress", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                "${weeklySummary.recordedDays} of 7 days recorded",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = onOpenReports, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                            Text("Reports & PDF →", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        StatTile(
+                            label = "Outdoor Total",
+                            value = "${FitnessCalculations.formatCompactNumber(weeklySummary.totalOutdoorDistanceKm, 2)} km",
+                            bg = if (isDark) FitColors.BlueSoftDark else FitColors.BlueSoft,
+                            accent = FitColors.BlueOutdoor,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatTile(
+                            label = "Walk / Jog / Run",
+                            value = "$totalWalkJogRunM m",
+                            bg = if (isDark) FitColors.EmeraldSoftDark else FitColors.EmeraldSoft,
+                            accent = FitColors.EmeraldHero,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        StatTile(
+                            label = "Push-ups",
+                            value = "$totalPushups reps",
+                            bg = if (isDark) FitColors.AmberSoftDark else FitColors.AmberSoft,
+                            accent = FitColors.AmberGym,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatTile(
+                            label = "Gym Volume",
+                            value = "${weeklySummary.totalGymSets} sets",
+                            bg = if (isDark) FitColors.VioletSoftDark else FitColors.VioletSoft,
+                            accent = FitColors.VioletAccent,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
                     Text(
-                        "1.6 km Running Test Plan (Days 3–25) · Target cutoff < 7:59",
+                        buildString {
+                            append("%.1f kg · %.1f cm".format(profile.weightKg, profile.heightCm))
+                            bmi?.let { append(" · BMI %.1f (%s)".format(it.bmi, it.category)) }
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // 4. Recent Activity Header & Items
+        item(key = "recent_header", contentType = "section_header") {
+            Text(
+                "Recent Activity",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+
+        if (recent.isEmpty()) {
+            item(key = "recent_empty", contentType = "empty") {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    elevation = CardDefaults.cardElevation(0.dp)
+                ) {
+                    Text(
+                        "No workouts logged yet. Tap Start Day 1 above to create your first entry.",
+                        modifier = Modifier.padding(16.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-        }
-
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+        } else {
+            items(recent, key = { it.workout.id }, contentType = { "recent_row" }) { item ->
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    elevation = CardDefaults.cardElevation(0.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenWorkout(item.workout) }
                 ) {
-                    Text("7-Day Progress", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = onOpenReports) { Text("Reports & PDF", maxLines = 1, softWrap = false) }
-                }
-                Text(
-                    "${weekly.recordedDays} recorded days · Outdoor %.2f km · Gym ${weekly.totalGymSets} sets (${weekly.totalInclinedPushups + weekly.totalKneePushups} push-ups)"
-                        .format(weekly.totalOutdoorDistanceKm),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    "Profile: %.1f kg · %.1f cm".format(profile.weightKg, profile.heightCm),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Recent Activity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                if (recent.isEmpty()) {
-                    Text("No workouts logged yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    recent.forEachIndexed { idx, w ->
-                        val t = FitnessCalculations.computeDayTotals(w)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenWorkout(w) }
-                                .padding(vertical = 8.dp)
-                        ) {
-                            Text("Day ${w.dayNumber} · ${w.date}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (isDark) FitColors.EmeraldSoftDark else FitColors.EmeraldSoft
+                                ) {
+                                    Text(
+                                        "DAY ${item.workout.dayNumber}",
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = FitColors.EmeraldHero,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(item.workout.date, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            }
                             Text(
-                                "Outdoor %.2f km · Gym ${t.totalGymSets} sets".format(t.totalOutdoorDistanceKm),
+                                "${item.outdoorSummaryLine} · ${item.gymSummaryLine}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (idx < recent.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        Text("Open →", style = MaterialTheme.typography.labelMedium, color = FitColors.EmeraldHero, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StatTile(
+    label: String,
+    value: String,
+    bg: Color,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = bg,
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.SemiBold)
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
     }
 }

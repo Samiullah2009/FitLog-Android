@@ -1,5 +1,6 @@
 package com.pacelog.fitness.data
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -23,6 +24,7 @@ enum class DistanceUnit { M, KM }
 @Serializable
 enum class DurationUnit { MIN, SEC }
 
+@Immutable
 @Serializable
 data class OutdoorActivityEntry(
     val id: String,
@@ -91,6 +93,7 @@ enum class GymExerciseType {
 @Serializable
 enum class GymMeasurementType { REPS, DURATION_SECONDS }
 
+@Immutable
 @Serializable
 data class GymExerciseEntry(
     val id: String,
@@ -101,6 +104,7 @@ data class GymExerciseEntry(
     val notes: String? = null
 )
 
+@Immutable
 @Serializable
 data class WalkingInterval(
     val id: String,
@@ -108,6 +112,7 @@ data class WalkingInterval(
     val timeMinutes: Double
 )
 
+@Immutable
 @Serializable
 data class AdditionalExercise(
     val id: String,
@@ -118,6 +123,7 @@ data class AdditionalExercise(
     val notes: String? = null
 )
 
+@Immutable
 @Entity(tableName = "user_profile")
 @Serializable
 data class UserProfileEntity(
@@ -130,6 +136,7 @@ data class UserProfileEntity(
     val updatedAt: String
 )
 
+@Immutable
 @Entity(
     tableName = "workouts",
     indices = [Index(value = ["date"], unique = true)]

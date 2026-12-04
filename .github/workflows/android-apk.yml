@@ -33,10 +33,7 @@ jobs:
       - name: Run unit tests
         run: gradle testDebugUnitTest --no-daemon
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
-
-      - name: Build Release APK (unsigned or signed via GitHub Secrets)
+      - name: Build Signed R8-Optimized Release APK
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -45,34 +42,42 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
+          else
+            EPHEMERAL_PASS="FitLogRelease_${GITHUB_RUN_ID}_${GITHUB_RUN_NUMBER}"
+            export KEYSTORE_PASSWORD="$EPHEMERAL_PASS"
+            export KEY_PASSWORD="$EPHEMERAL_PASS"
+            export KEY_ALIAS="fitlog-release"
+            keytool -genkeypair -v \
+              -keystore app/release-keystore.jks \
+              -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias "$KEY_ALIAS" \
+              -storepass "$KEYSTORE_PASSWORD" \
+              -keypass "$KEY_PASSWORD" \
+              -dname "CN=FitLog, OU=Mobile, O=FitLog, L=Local, S=NA, C=US"
           fi
           gradle assembleRelease --no-daemon
+          rm -f app/release-keystore.jks
 
-      - name: Prepare APK artifacts
+      - name: Prepare APK artifact
         run: |
           mkdir -p dist-apk
-          cp app/build/outputs/apk/debug/*.apk dist-apk/FitLog-v2.00-debug.apk
-          cp app/build/outputs/apk/release/*.apk dist-apk/
-
-      - name: Upload Debug APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: FitLog-v2.00-Debug-APK
-          path: dist-apk/FitLog-v2.00-debug.apk
+          cp app/build/outputs/apk/release/*.apk dist-apk/FitLog-v2.1.apk
+          ls -lh dist-apk/FitLog-v2.1.apk
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FitLog-v2.00-Release-APK
-          path: app/build/outputs/apk/release/*.apk
+          name: FitLog-v2.1-APK
+          path: dist-apk/FitLog-v2.1.apk
 
       - name: Publish APK Release
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v2.00.${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" dist-apk/*.apk \
-            --title "FitLog Android v2.00 ($TAG)" \
-            --notes "FitLog v2.00 APK: fixed button layouts, one-time onboarding persistence, unit selection + 0.x decimal inputs, cycling distance-only, SD/Mobile fitness log/pdf saving, auto-hiding system nav bar, light theme default, and 25-day Schedule plan." || \
-          gh release upload "$TAG" dist-apk/*.apk --clobber
+          TAG="v2.1.${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" dist-apk/FitLog-v2.1.apk \
+            --title "FitLog Android v2.1 ($TAG)" \
+            --notes "FitLog v2.1 Release APK: R8-minified & non-debuggable for ultra-fast scrolling on 2GB/4GB phones, zero battery drain, vibrant UI, and neat structured 25-day Schedule cards." || \
+          gh release upload "$TAG" dist-apk/FitLog-v2.1.apk --clobber

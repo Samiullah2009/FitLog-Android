@@ -3,12 +3,10 @@ package com.pacelog.fitness
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -24,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
@@ -49,6 +48,7 @@ import com.pacelog.fitness.ui.screens.ReportsScreen
 import com.pacelog.fitness.ui.screens.ScheduleScreen
 import com.pacelog.fitness.ui.screens.WorkoutLoggerScreen
 import com.pacelog.fitness.ui.screens.WorkoutSummaryScreen
+import com.pacelog.fitness.ui.theme.FitColors
 import com.pacelog.fitness.ui.theme.PaceLogTheme
 import java.time.LocalDate
 
@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: PaceLogViewModel by viewModels()
     private val navHideHandler = Handler(Looper.getMainLooper())
     private val hideNavRunnable = Runnable { hideSystemNavigationBars() }
+    private var lastHideRequestedAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,6 +73,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val profileState by viewModel.profileState.collectAsState()
             val workouts by viewModel.workouts.collectAsState()
+            val workoutUiItems by viewModel.workoutUiItems.collectAsState()
+            val weeklySummary by viewModel.weeklySummary.collectAsState()
             val completedPlanDays by viewModel.completedPlanDays.collectAsState()
             var route by remember { mutableStateOf<ScreenRoute>(ScreenRoute.Tab(NavTab.DASHBOARD)) }
 
@@ -101,53 +104,63 @@ class MainActivity : ComponentActivity() {
                     }
                     is ProfileUiState.Ready -> {
                         val activeProfile = state.profile
-                        val todayStr = LocalDate.now().toString()
-                        val nextDayNum = if (workouts.isEmpty()) 1 else workouts.count { it.date < todayStr } + 1
+                        val todayStr = remember { LocalDate.now().toString() }
+                        val nextDayNum = remember(workouts, todayStr) {
+                            if (workouts.isEmpty()) 1 else workouts.count { it.date < todayStr } + 1
+                        }
+                        val navItemColors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = FitColors.EmeraldHero,
+                            selectedTextColor = FitColors.EmeraldHero,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
 
                         Scaffold(
                             contentWindowInsets = WindowInsets.safeDrawing.only(
                                 WindowInsetsSides.Top + WindowInsetsSides.Horizontal
                             ),
                             bottomBar = {
-                                AnimatedVisibility(
-                                    visible = route is ScreenRoute.Tab,
-                                    enter = slideInVertically { it },
-                                    exit = slideOutVertically { it }
-                                ) {
-                                    val currentTab = (route as? ScreenRoute.Tab)?.tab ?: NavTab.DASHBOARD
+                                if (route is ScreenRoute.Tab) {
+                                    val currentTab = (route as ScreenRoute.Tab).tab
                                     NavigationBar(
                                         containerColor = MaterialTheme.colorScheme.surface,
-                                        tonalElevation = 2.dp
+                                        tonalElevation = 0.dp
                                     ) {
                                         NavigationBarItem(
                                             selected = currentTab == NavTab.DASHBOARD,
                                             onClick = { route = ScreenRoute.Tab(NavTab.DASHBOARD) },
                                             icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
-                                            label = { Text("Home", maxLines = 1, softWrap = false) }
+                                            label = { Text("Home", maxLines = 1, softWrap = false) },
+                                            colors = navItemColors
                                         )
                                         NavigationBarItem(
                                             selected = currentTab == NavTab.HISTORY,
                                             onClick = { route = ScreenRoute.Tab(NavTab.HISTORY) },
                                             icon = { Icon(FitLogIcons.History, contentDescription = "History") },
-                                            label = { Text("History", maxLines = 1, softWrap = false) }
+                                            label = { Text("History", maxLines = 1, softWrap = false) },
+                                            colors = navItemColors
                                         )
                                         NavigationBarItem(
                                             selected = currentTab == NavTab.SCHEDULE,
                                             onClick = { route = ScreenRoute.Tab(NavTab.SCHEDULE) },
                                             icon = { Icon(FitLogIcons.Schedule, contentDescription = "Schedule") },
-                                            label = { Text("Schedule", maxLines = 1, softWrap = false) }
+                                            label = { Text("Schedule", maxLines = 1, softWrap = false) },
+                                            colors = navItemColors
                                         )
                                         NavigationBarItem(
                                             selected = currentTab == NavTab.REPORTS,
                                             onClick = { route = ScreenRoute.Tab(NavTab.REPORTS) },
                                             icon = { Icon(FitLogIcons.BarChart, contentDescription = "Reports") },
-                                            label = { Text("Reports", maxLines = 1, softWrap = false) }
+                                            label = { Text("Reports", maxLines = 1, softWrap = false) },
+                                            colors = navItemColors
                                         )
                                         NavigationBarItem(
                                             selected = currentTab == NavTab.PROFILE,
                                             onClick = { route = ScreenRoute.Tab(NavTab.PROFILE) },
                                             icon = { Icon(Icons.Default.Person, contentDescription = "Profile") },
-                                            label = { Text("Profile", maxLines = 1, softWrap = false) }
+                                            label = { Text("Profile", maxLines = 1, softWrap = false) },
+                                            colors = navItemColors
                                         )
                                     }
                                 }
@@ -190,7 +203,8 @@ class MainActivity : ComponentActivity() {
                                     is ScreenRoute.Tab -> when (r.tab) {
                                         NavTab.DASHBOARD -> DashboardScreen(
                                             profile = activeProfile,
-                                            workouts = workouts,
+                                            workoutItems = workoutUiItems,
+                                            weeklySummary = weeklySummary,
                                             onQuickLogToday = {
                                                 if (workouts.isEmpty()) {
                                                     route = ScreenRoute.Logger(null, isDay1 = true, isMissed = false)
@@ -208,7 +222,7 @@ class MainActivity : ComponentActivity() {
                                             onOpenSchedule = { route = ScreenRoute.Tab(NavTab.SCHEDULE) }
                                         )
                                         NavTab.HISTORY -> HistoryScreen(
-                                            workouts = workouts,
+                                            workoutItems = workoutUiItems,
                                             onOpenWorkout = { route = ScreenRoute.Summary(it.id) },
                                             onLogMissedDay = {
                                                 route = ScreenRoute.Logger(null, isDay1 = workouts.isEmpty(), isMissed = true)
@@ -243,15 +257,18 @@ class MainActivity : ComponentActivity() {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 
+        // Debounced listener avoids continuous layout/insets wakeups on Samsung/OneUI
         ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { view, insets ->
             val navVisible = insets.isVisible(WindowInsetsCompat.Type.navigationBars())
             val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
-            if (navVisible && !imeVisible) {
+            val now = SystemClock.uptimeMillis()
+            if (navVisible && !imeVisible && hasWindowFocus() && now - lastHideRequestedAt > 1200L) {
+                lastHideRequestedAt = now
                 scheduleHideNavigationBars(2500L)
             }
             ViewCompat.onApplyWindowInsets(view, insets)
         }
-        scheduleHideNavigationBars(2500L)
+        scheduleHideNavigationBars(2000L)
     }
 
     private fun scheduleHideNavigationBars(delayMs: Long) {
@@ -260,6 +277,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun hideSystemNavigationBars() {
+        if (!hasWindowFocus()) return
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.navigationBars())
@@ -268,7 +286,9 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            scheduleHideNavigationBars(2000L)
+            scheduleHideNavigationBars(1800L)
+        } else {
+            navHideHandler.removeCallbacks(hideNavRunnable)
         }
     }
 
