@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +19,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -37,6 +39,7 @@ import com.pacelog.fitness.domain.FitnessCalculations
 import com.pacelog.fitness.domain.ReportSummary
 import com.pacelog.fitness.domain.ScheduleData
 import com.pacelog.fitness.ui.WorkoutUiItem
+import com.pacelog.fitness.ui.components.FitLogIcons
 import com.pacelog.fitness.ui.theme.FitColors
 import com.pacelog.fitness.ui.theme.LocalIsDarkTheme
 import java.time.LocalDate
@@ -47,8 +50,10 @@ fun DashboardScreen(
     profile: UserProfileEntity,
     workoutItems: List<WorkoutUiItem>,
     weeklySummary: ReportSummary,
+    isClockActive: Boolean,
     onQuickLogToday: () -> Unit,
     onLogMissedDay: () -> Unit,
+    onOpenStopwatchTimer: () -> Unit,
     onOpenWorkout: (WorkoutEntity) -> Unit,
     onOpenReports: () -> Unit,
     onOpenSchedule: () -> Unit
@@ -73,10 +78,10 @@ fun DashboardScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Vibrant Emerald Hero Card
+        // 1. Vibrant Emerald StridePulse Hero Card
         item(key = "hero", contentType = "hero") {
             Card(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = FitColors.EmeraldHero),
                 elevation = CardDefaults.cardElevation(0.dp)
             ) {
@@ -103,7 +108,7 @@ fun DashboardScreen(
                             color = Color.White
                         ) {
                             Text(
-                                if (todayItem != null) "SAVED TODAY" else "FITLOG",
+                                if (todayItem != null) "SAVED TODAY" else "STRIDEPULSE",
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = FitColors.EmeraldInk,
@@ -198,7 +203,71 @@ fun DashboardScreen(
             }
         }
 
-        // 2. Neat Today's Schedule Preview Card
+        // 2. Quick Stopwatch & Timer Launch Card
+        item(key = "stopwatch_card", contentType = "tool_card") {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isDark) FitColors.VioletSoftDark else FitColors.VioletSoft
+                ),
+                border = BorderStroke(1.dp, FitColors.VioletAccent),
+                elevation = CardDefaults.cardElevation(0.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenStopwatchTimer)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = FitColors.VioletAccent,
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                imageVector = FitLogIcons.Timer,
+                                contentDescription = "Stopwatch and Timer",
+                                tint = Color.White,
+                                modifier = Modifier.padding(9.dp)
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "Stopwatch & Timer",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Laps tracker + Plank, Hang & Rest countdowns",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isClockActive) FitColors.EmeraldHero else FitColors.VioletAccent
+                    ) {
+                        Text(
+                            if (isClockActive) "RUNNING" else "OPEN",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Neat Today's Schedule Preview Card
         item(key = "schedule_preview", contentType = "card") {
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -265,7 +334,7 @@ fun DashboardScreen(
             }
         }
 
-        // 3. Vibrant 7-Day Progress Grid
+        // 4. Vibrant 7-Day Progress Grid
         item(key = "weekly_progress", contentType = "card") {
             val totalWalkJogRunM = (weeklySummary.totalWalkingDistanceM + weeklySummary.totalJoggingDistanceM + weeklySummary.totalRunningDistanceM).roundToInt()
             val totalPushups = weeklySummary.totalInclinedPushups + weeklySummary.totalKneePushups
@@ -341,7 +410,7 @@ fun DashboardScreen(
             }
         }
 
-        // 4. Recent Activity Header & Items
+        // 5. Recent Activity Header & Items
         item(key = "recent_header", contentType = "section_header") {
             Text(
                 "Recent Activity",

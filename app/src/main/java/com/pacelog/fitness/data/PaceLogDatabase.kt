@@ -205,6 +205,7 @@ abstract class PaceLogDatabase : RoomDatabase() {
                     PaceLogDatabase::class.java,
                     "pacelog_fitness.db"
                 )
+                    .setJournalMode(JournalMode.TRUNCATE)
                     .addMigrations(MIGRATION_1_2)
                     .build()
                     .also { INSTANCE = it }

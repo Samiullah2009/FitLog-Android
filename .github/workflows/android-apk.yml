@@ -1,4 +1,4 @@
-name: Build FitLog Android APK
+name: Build StridePulse Android APK
 
 on:
   push:
@@ -37,16 +37,16 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
           else
-            EPHEMERAL_PASS="FitLogRelease_${GITHUB_RUN_ID}_${GITHUB_RUN_NUMBER}"
+            EPHEMERAL_PASS="StridePulseRelease_${GITHUB_RUN_ID}_${GITHUB_RUN_NUMBER}"
             export KEYSTORE_PASSWORD="$EPHEMERAL_PASS"
             export KEY_PASSWORD="$EPHEMERAL_PASS"
-            export KEY_ALIAS="fitlog-release"
+            export KEY_ALIAS="stridepulse-release"
             keytool -genkeypair -v \
               -keystore app/release-keystore.jks \
               -storetype PKCS12 \
@@ -54,7 +54,7 @@ jobs:
               -alias "$KEY_ALIAS" \
               -storepass "$KEYSTORE_PASSWORD" \
               -keypass "$KEY_PASSWORD" \
-              -dname "CN=FitLog, OU=Mobile, O=FitLog, L=Local, S=NA, C=US"
+              -dname "CN=StridePulse, OU=Mobile, O=StridePulse, L=Local, S=NA, C=US"
           fi
           gradle assembleRelease --no-daemon
           rm -f app/release-keystore.jks
@@ -62,22 +62,22 @@ jobs:
       - name: Prepare APK artifact
         run: |
           mkdir -p dist-apk
-          cp app/build/outputs/apk/release/*.apk dist-apk/FitLog-v2.1.apk
-          ls -lh dist-apk/FitLog-v2.1.apk
+          cp app/build/outputs/apk/release/*.apk dist-apk/StridePulse-v3.00.apk
+          ls -lh dist-apk/StridePulse-v3.00.apk
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FitLog-v2.1-APK
-          path: dist-apk/FitLog-v2.1.apk
+          name: StridePulse-v3.00-APK
+          path: dist-apk/StridePulse-v3.00.apk
 
       - name: Publish APK Release
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v2.1.${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" dist-apk/FitLog-v2.1.apk \
-            --title "FitLog Android v2.1 ($TAG)" \
-            --notes "FitLog v2.1 Release APK: R8-minified & non-debuggable for ultra-fast scrolling on 2GB/4GB phones, zero battery drain, vibrant UI, and neat structured 25-day Schedule cards." || \
-          gh release upload "$TAG" dist-apk/FitLog-v2.1.apk --clobber
+          TAG="v3.00.${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" dist-apk/StridePulse-v3.00.apk \
+            --title "StridePulse Android v3.00 ($TAG)" \
+            --notes "StridePulse v3.00 Release APK: New StridePulse branding & adaptive vector icon, animated launch splash, zero-battery Stopwatch with Laps & Countdown Timer, Schedule #1 (25-Day) & Schedule #2 (24-Day Under-8:00 Plan), and ultra-lightweight 1GB RAM optimization." || \
+          gh release upload "$TAG" dist-apk/StridePulse-v3.00.apk --clobber

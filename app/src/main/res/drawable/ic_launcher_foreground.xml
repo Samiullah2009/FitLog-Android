@@ -3,10 +3,21 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Outer crisp stride arc -->
     <path
-        android:pathData="M28,69 L42,51 L54,60 L71,37 L81,45"
-        android:strokeWidth="6.5"
-        android:strokeColor="#43B581"
+        android:pathData="M31,71 C36,78 45,82 54,82 C70,82 82,70 82,54 C82,45 78,37 72,32"
+        android:strokeWidth="5.2"
+        android:strokeColor="#A7F3D0"
+        android:strokeLineCap="round" />
+    <!-- Dynamic rising fitness pulse crest -->
+    <path
+        android:pathData="M26,57 L40,57 L48,40 L57,66 L66,46 L74,52"
+        android:strokeWidth="6.4"
+        android:strokeColor="#FFFFFF"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
+    <!-- Vibrant amber energy spark dot -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M77,31m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
 </vector>

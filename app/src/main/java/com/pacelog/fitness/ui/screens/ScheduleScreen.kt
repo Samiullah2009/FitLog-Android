@@ -22,6 +22,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.pacelog.fitness.domain.PlanCategory
 import com.pacelog.fitness.domain.ScheduleData
 import com.pacelog.fitness.domain.ScheduleDayPlan
+import com.pacelog.fitness.ui.components.FitLogIcons
 import com.pacelog.fitness.ui.theme.FitColors
 import com.pacelog.fitness.ui.theme.LocalIsDarkTheme
 
@@ -48,12 +50,18 @@ import com.pacelog.fitness.ui.theme.LocalIsDarkTheme
 fun ScheduleScreen(
     currentDayNumber: Int,
     completedDays: Set<Int>,
-    onToggleDay: (Int) -> Unit
+    completedSchedule2Days: Set<Int>,
+    onToggleDay: (Int) -> Unit,
+    onToggleSchedule2Day: (Int) -> Unit,
+    onOpenStopwatchTimer: () -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
-    var selectedPhase by remember { mutableIntStateOf(0) } // 0 = All, 1..4 = Phase
+    var activeSchedule by remember { mutableIntStateOf(1) } // 1 = 25-Day Plan, 2 = 24-Day Plan
+    var selectedPhase by remember { mutableIntStateOf(0) }
+    var selectedPhase2 by remember { mutableIntStateOf(0) }
     var showBenchmarks by remember { mutableStateOf(false) }
     var showStrategy by remember { mutableStateOf(false) }
+    var showBreathingGuide by remember { mutableStateOf(false) }
 
     val visibleDays = remember(selectedPhase) {
         if (selectedPhase == 0) ScheduleData.days
@@ -62,6 +70,13 @@ fun ScheduleScreen(
     val doneCount = remember(completedDays) { completedDays.count { it in 3..25 } }
     val progressFraction = remember(doneCount) { doneCount / ScheduleData.days.size.toFloat() }
 
+    val visibleDays2 = remember(selectedPhase2) {
+        if (selectedPhase2 == 0) ScheduleData.days2
+        else ScheduleData.days2.filter { it.phaseNumber == selectedPhase2 }
+    }
+    val doneCount2 = remember(completedSchedule2Days) { completedSchedule2Days.count { it in 1..24 } }
+    val progressFraction2 = remember(doneCount2) { doneCount2 / ScheduleData.days2.size.toFloat() }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -69,245 +84,498 @@ fun ScheduleScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "header", contentType = "hero") {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = FitColors.EmeraldHero),
-                elevation = CardDefaults.cardElevation(0.dp)
+        // Schedule #1 / Schedule #2 Switcher + Quick Timer pill
+        item(key = "schedule_switcher", contentType = "switcher") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FilterChip(
+                    selected = activeSchedule == 1,
+                    onClick = { activeSchedule = 1 },
+                    label = { Text("Schedule #1", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold) },
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = activeSchedule == 2,
+                    onClick = { activeSchedule = 2 },
+                    label = { Text("Schedule #2", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold) },
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = FitColors.VioletAccent,
+                    modifier = Modifier.clickable(onClick = onOpenStopwatchTimer)
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = FitColors.EmeraldHeroDark
-                        ) {
-                            Text(
-                                ScheduleData.PLAN_SUBTITLE,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        if (currentDayNumber in 3..25) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color.White
-                            ) {
-                                Text(
-                                    "Active: Day $currentDayNumber",
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = FitColors.EmeraldInk,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = FitLogIcons.Timer,
+                            contentDescription = "Timer",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text("Timer", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
                     }
+                }
+            }
+        }
 
-                    Text(
-                        ScheduleData.PLAN_TITLE,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        ScheduleData.TARGET_STANDARD,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White
-                    )
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (activeSchedule == 2) {
+            item(key = "header2", contentType = "hero") {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = FitColors.BlueOutdoor),
+                    elevation = CardDefaults.cardElevation(0.dp)
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                "Completed: $doneCount / ${ScheduleData.days.size} sessions",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                "${(progressFraction * 100).toInt()}%",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = FitColors.BlueSoftDark
+                            ) {
+                                Text(
+                                    ScheduleData.PLAN2_SUBTITLE,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            if (currentDayNumber in 1..24) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color.White
+                                ) {
+                                    Text(
+                                        "Active: Day $currentDayNumber",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = FitColors.BlueOutdoor,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
-                        LinearProgressIndicator(
-                            progress = { progressFraction },
-                            color = Color.White,
-                            trackColor = FitColors.EmeraldHeroDark,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
 
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = FitColors.EmeraldHeroDark
-                    ) {
                         Text(
-                            ScheduleData.WARMUP_RULE,
-                            modifier = Modifier.padding(10.dp),
+                            ScheduleData.PLAN2_TITLE,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            ScheduleData.PLAN2_GOAL,
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White
                         )
-                    }
-                }
-            }
-        }
 
-        item(key = "benchmarks", contentType = "accordion") {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                elevation = CardDefaults.cardElevation(0.dp)
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showBenchmarks = !showBenchmarks },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "1. Key Pace & Split Benchmarks",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        TextButton(onClick = { showBenchmarks = !showBenchmarks }) {
-                            Text(if (showBenchmarks) "Hide" else "Show", maxLines = 1, softWrap = false)
-                        }
-                    }
-                    if (showBenchmarks) {
-                        Text(
-                            ScheduleData.BASELINE_NOTE,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        ScheduleData.benchmarks.forEach { b ->
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isDark) FitColors.BlueSoftDark else FitColors.BlueSoft
-                            ) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        // Key 4-metric strip (2x2 neat grid)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (rowIndex in 0..1) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(b.metric, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                                    Text("Required: ${b.requiredMinimum}  ·  Buffer: ${b.targetBuffer}", style = MaterialTheme.typography.bodySmall)
-                                    Text(
-                                        b.trackEquivalent,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.secondary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    for (colIndex in 0..1) {
+                                        val metric = ScheduleData.plan2Metrics[rowIndex * 2 + colIndex]
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = FitColors.BlueSoftDark,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                                Text(
+                                                    metric.label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = FitColors.BlueSoft,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    metric.value,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
-                }
-            }
-        }
 
-        item(key = "phase_filters", contentType = "filters") {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(
-                    0 to "All (3–25)",
-                    1 to "Phase 1 (3–7)",
-                    2 to "Phase 2 (8–14)",
-                    3 to "Phase 3 (15–20)",
-                    4 to "Phase 4 (21–25)"
-                ).forEach { (phase, label) ->
-                    FilterChip(
-                        selected = selectedPhase == phase,
-                        onClick = { selectedPhase = phase },
-                        label = { Text(label, maxLines = 1, softWrap = false) }
-                    )
-                }
-            }
-        }
-
-        items(visibleDays, key = { it.day }, contentType = { "day_card" }) { item ->
-            ScheduleDayCard(
-                item = item,
-                isDone = completedDays.contains(item.day),
-                isCurrent = item.day == currentDayNumber,
-                isDark = isDark,
-                onToggle = { onToggleDay(item.day) }
-            )
-        }
-
-        item(key = "strategy", contentType = "accordion") {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                elevation = CardDefaults.cardElevation(0.dp)
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showStrategy = !showStrategy },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "3. Test Day Strategy & Rules",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        TextButton(onClick = { showStrategy = !showStrategy }) {
-                            Text(if (showStrategy) "Hide" else "Show", maxLines = 1, softWrap = false)
-                        }
-                    }
-                    if (showStrategy) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isDark) FitColors.RoseSoftDark else FitColors.RoseSoft,
-                            border = BorderStroke(1.dp, FitColors.RoseTest)
-                        ) {
-                            Text(
-                                ScheduleData.FIRST_LAP_WARNING,
-                                modifier = Modifier.padding(12.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Completed: $doneCount2 / ${ScheduleData.days2.size} days",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "${(progressFraction2 * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { progressFraction2 },
+                                color = Color.White,
+                                trackColor = FitColors.BlueSoftDark,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        ScheduleData.lapSplits.forEach { lap ->
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isDark) FitColors.EmeraldSoftDark else FitColors.EmeraldSoft
-                            ) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = FitColors.BlueSoftDark
+                        ) {
+                            Text(
+                                ScheduleData.PLAN2_DAILY_RULE,
+                                modifier = Modifier.padding(10.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "breathing_guide", contentType = "accordion") {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    elevation = CardDefaults.cardElevation(0.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showBreathingGuide = !showBreathingGuide },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "How Not to Get Breathless After 400m",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { showBreathingGuide = !showBreathingGuide }) {
+                                Text(if (showBreathingGuide) "Hide" else "Show", maxLines = 1, softWrap = false)
+                            }
+                        }
+                        if (showBreathingGuide) {
+                            ScheduleData.plan2BreathingRules.forEach { rule ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isDark) FitColors.VioletSoftDark else FitColors.VioletSoft
                                 ) {
-                                    Text(
-                                        "${lap.lap} · Split ${lap.targetSplit} · Total ${lap.cumulativeClock}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(lap.focus, style = MaterialTheme.typography.bodySmall)
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            rule.title,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = FitColors.VioletAccent
+                                        )
+                                        Text(
+                                            rule.detail,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
                                 }
                             }
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                        Text("Essential Rules", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        ScheduleData.essentialRules.forEach { rule ->
-                            Text("• $rule", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+
+            item(key = "phase2_filters", contentType = "filters") {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        0 to "All (1–24)",
+                        1 to "Days 1–12 · Base",
+                        2 to "Days 13–24 · Peak & Taper"
+                    ).forEach { (phase, label) ->
+                        FilterChip(
+                            selected = selectedPhase2 == phase,
+                            onClick = { selectedPhase2 = phase },
+                            label = { Text(label, maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
+            }
+
+            items(visibleDays2, key = { "s2_${it.day}" }, contentType = { "day_card" }) { item ->
+                ScheduleDayCard(
+                    item = item,
+                    isDone = completedSchedule2Days.contains(item.day),
+                    isCurrent = item.day == currentDayNumber,
+                    isDark = isDark,
+                    onToggle = { onToggleSchedule2Day(item.day) }
+                )
+            }
+        } else {
+            item(key = "header", contentType = "hero") {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = FitColors.EmeraldHero),
+                    elevation = CardDefaults.cardElevation(0.dp)
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = FitColors.EmeraldHeroDark
+                            ) {
+                                Text(
+                                    ScheduleData.PLAN_SUBTITLE,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            if (currentDayNumber in 3..25) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color.White
+                                ) {
+                                    Text(
+                                        "Active: Day $currentDayNumber",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = FitColors.EmeraldInk,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            ScheduleData.PLAN_TITLE,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            ScheduleData.TARGET_STANDARD,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Completed: $doneCount / ${ScheduleData.days.size} sessions",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "${(progressFraction * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { progressFraction },
+                                color = Color.White,
+                                trackColor = FitColors.EmeraldHeroDark,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = FitColors.EmeraldHeroDark
+                        ) {
+                            Text(
+                                ScheduleData.WARMUP_RULE,
+                                modifier = Modifier.padding(10.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "benchmarks", contentType = "accordion") {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    elevation = CardDefaults.cardElevation(0.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showBenchmarks = !showBenchmarks },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "1. Key Pace & Split Benchmarks",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            TextButton(onClick = { showBenchmarks = !showBenchmarks }) {
+                                Text(if (showBenchmarks) "Hide" else "Show", maxLines = 1, softWrap = false)
+                            }
+                        }
+                        if (showBenchmarks) {
+                            Text(
+                                ScheduleData.BASELINE_NOTE,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            ScheduleData.benchmarks.forEach { b ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isDark) FitColors.BlueSoftDark else FitColors.BlueSoft
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(b.metric, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                        Text("Required: ${b.requiredMinimum}  ·  Buffer: ${b.targetBuffer}", style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            b.trackEquivalent,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "phase_filters", contentType = "filters") {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        0 to "All (3–25)",
+                        1 to "Phase 1 (3–7)",
+                        2 to "Phase 2 (8–14)",
+                        3 to "Phase 3 (15–20)",
+                        4 to "Phase 4 (21–25)"
+                    ).forEach { (phase, label) ->
+                        FilterChip(
+                            selected = selectedPhase == phase,
+                            onClick = { selectedPhase = phase },
+                            label = { Text(label, maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
+            }
+
+            items(visibleDays, key = { "s1_${it.day}" }, contentType = { "day_card" }) { item ->
+                ScheduleDayCard(
+                    item = item,
+                    isDone = completedDays.contains(item.day),
+                    isCurrent = item.day == currentDayNumber,
+                    isDark = isDark,
+                    onToggle = { onToggleDay(item.day) }
+                )
+            }
+
+            item(key = "strategy", contentType = "accordion") {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    elevation = CardDefaults.cardElevation(0.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showStrategy = !showStrategy },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "3. Test Day Strategy & Rules",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            TextButton(onClick = { showStrategy = !showStrategy }) {
+                                Text(if (showStrategy) "Hide" else "Show", maxLines = 1, softWrap = false)
+                            }
+                        }
+                        if (showStrategy) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isDark) FitColors.RoseSoftDark else FitColors.RoseSoft,
+                                border = BorderStroke(1.dp, FitColors.RoseTest)
+                            ) {
+                                Text(
+                                    ScheduleData.FIRST_LAP_WARNING,
+                                    modifier = Modifier.padding(12.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            ScheduleData.lapSplits.forEach { lap ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isDark) FitColors.EmeraldSoftDark else FitColors.EmeraldSoft
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            "${lap.lap} · Split ${lap.targetSplit} · Total ${lap.cumulativeClock}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(lap.focus, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                            Text("Essential Rules", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            ScheduleData.essentialRules.forEach { rule ->
+                                Text("• $rule", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
@@ -362,7 +630,6 @@ private fun ScheduleDayCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top Row: Day Pill + Category Pill + Checkbox
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -419,7 +686,6 @@ private fun ScheduleDayCard(
                 )
             }
 
-            // Title & Phase
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     item.sessionFocus,
@@ -434,7 +700,6 @@ private fun ScheduleDayCard(
                 )
             }
 
-            // Neat, structured workout breakdown (easy to scan!)
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = if (isDark) FitColors.SlateSoftDark else Color.White,

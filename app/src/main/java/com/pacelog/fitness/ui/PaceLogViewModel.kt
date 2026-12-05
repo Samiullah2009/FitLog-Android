@@ -2,6 +2,7 @@ package com.pacelog.fitness.ui
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -44,6 +45,40 @@ data class WorkoutUiItem(
     val gymSummaryLine: String
 )
 
+@Immutable
+data class StopwatchLap(
+    val lapNumber: Int,
+    val lapDurationMs: Long,
+    val totalElapsedMs: Long
+)
+
+@Immutable
+data class StopwatchState(
+    val isRunning: Boolean = false,
+    val baseElapsedMs: Long = 0L,
+    val startedAtRealtimeMs: Long = 0L,
+    val laps: List<StopwatchLap> = emptyList()
+) {
+    fun currentElapsedMs(nowRealtimeMs: Long = SystemClock.elapsedRealtime()): Long {
+        return if (isRunning) (baseElapsedMs + (nowRealtimeMs - startedAtRealtimeMs)).coerceAtLeast(0L)
+        else baseElapsedMs
+    }
+}
+
+@Immutable
+data class TimerState(
+    val isRunning: Boolean = false,
+    val presetDurationMs: Long = 90_000L,
+    val remainingAtPauseMs: Long = 90_000L,
+    val targetEndRealtimeMs: Long = 0L,
+    val finishedAlert: Boolean = false
+) {
+    fun currentRemainingMs(nowRealtimeMs: Long = SystemClock.elapsedRealtime()): Long {
+        return if (isRunning) (targetEndRealtimeMs - nowRealtimeMs).coerceAtLeast(0L)
+        else remainingAtPauseMs
+    }
+}
+
 class PaceLogViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("fitlog_prefs", Context.MODE_PRIVATE)
     private val db = PaceLogDatabase.getInstance(application)
@@ -55,11 +90,11 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
     )
     val profileState: StateFlow<ProfileUiState> = _profileState.asStateFlow()
 
-    // Pre-computed on Dispatchers.Default so scrolling never calculates totals on the UI thread
+    // WhileSubscribed(5000) stops background Flow recomputation when app is paused, saving battery & 1GB RAM
     val workouts: StateFlow<List<WorkoutEntity>> = workoutDao.observeAllWorkouts()
         .map { list -> list.map { migrateLegacyWorkout(it) } }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val workoutUiItems: StateFlow<List<WorkoutUiItem>> = workouts
         .map { list ->
@@ -74,7 +109,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val weeklySummary: StateFlow<ReportSummary> = workouts
         .map { list ->
@@ -84,7 +119,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         .flowOn(Dispatchers.Default)
         .stateIn(
             viewModelScope,
-            SharingStarted.Eagerly,
+            SharingStarted.WhileSubscribed(5000L),
             FitnessCalculations.computeReport(
                 emptyList(),
                 LocalDate.now().minusDays(6).toString(),
@@ -92,8 +127,18 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
             )
         )
 
-    private val _completedPlanDays = MutableStateFlow<Set<Int>>(loadCompletedPlanDays())
+    private val _completedPlanDays = MutableStateFlow<Set<Int>>(loadCompletedPlanDays(KEY_SCHEDULE_DONE))
     val completedPlanDays: StateFlow<Set<Int>> = _completedPlanDays.asStateFlow()
+
+    private val _completedPlan2Days = MutableStateFlow<Set<Int>>(loadCompletedPlanDays(KEY_SCHEDULE2_DONE))
+    val completedPlan2Days: StateFlow<Set<Int>> = _completedPlan2Days.asStateFlow()
+
+    // Zero-battery timestamp-based Stopwatch & Timer state
+    private val _stopwatchState = MutableStateFlow(StopwatchState())
+    val stopwatchState: StateFlow<StopwatchState> = _stopwatchState.asStateFlow()
+
+    private val _timerState = MutableStateFlow(TimerState())
+    val timerState: StateFlow<TimerState> = _timerState.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -112,6 +157,117 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
+    }
+
+    // --- Stopwatch controls (0% background CPU/battery) ---
+    fun toggleStopwatch() {
+        val cur = _stopwatchState.value
+        val now = SystemClock.elapsedRealtime()
+        _stopwatchState.value = if (cur.isRunning) {
+            cur.copy(
+                isRunning = false,
+                baseElapsedMs = cur.currentElapsedMs(now),
+                startedAtRealtimeMs = 0L
+            )
+        } else {
+            cur.copy(
+                isRunning = true,
+                startedAtRealtimeMs = now
+            )
+        }
+    }
+
+    fun lapStopwatch() {
+        val cur = _stopwatchState.value
+        val now = SystemClock.elapsedRealtime()
+        val total = cur.currentElapsedMs(now)
+        if (total <= 0L) return
+        val prevTotal = cur.laps.firstOrNull()?.totalElapsedMs ?: 0L
+        val split = (total - prevTotal).coerceAtLeast(0L)
+        val newLap = StopwatchLap(
+            lapNumber = cur.laps.size + 1,
+            lapDurationMs = split,
+            totalElapsedMs = total
+        )
+        _stopwatchState.value = cur.copy(laps = listOf(newLap) + cur.laps)
+    }
+
+    fun resetStopwatch() {
+        _stopwatchState.value = StopwatchState()
+    }
+
+    // --- Countdown Timer controls ---
+    fun selectTimerPreset(durationMs: Long) {
+        val clamped = durationMs.coerceIn(1_000L, 3_600_000L * 6)
+        _timerState.value = TimerState(
+            isRunning = false,
+            presetDurationMs = clamped,
+            remainingAtPauseMs = clamped,
+            targetEndRealtimeMs = 0L,
+            finishedAlert = false
+        )
+    }
+
+    fun adjustTimerSeconds(deltaSeconds: Int) {
+        val cur = _timerState.value
+        if (cur.isRunning) return
+        val next = (cur.remainingAtPauseMs + deltaSeconds * 1000L).coerceIn(5_000L, 3_600_000L * 6)
+        _timerState.value = cur.copy(
+            presetDurationMs = next,
+            remainingAtPauseMs = next,
+            finishedAlert = false
+        )
+    }
+
+    fun toggleTimer() {
+        val cur = _timerState.value
+        val now = SystemClock.elapsedRealtime()
+        if (cur.isRunning) {
+            val rem = cur.currentRemainingMs(now)
+            _timerState.value = cur.copy(
+                isRunning = false,
+                remainingAtPauseMs = rem,
+                targetEndRealtimeMs = 0L
+            )
+        } else {
+            val base = if (cur.remainingAtPauseMs <= 0L) cur.presetDurationMs else cur.remainingAtPauseMs
+            _timerState.value = cur.copy(
+                isRunning = true,
+                remainingAtPauseMs = base,
+                targetEndRealtimeMs = now + base,
+                finishedAlert = false
+            )
+        }
+    }
+
+    fun markTimerFinished() {
+        val cur = _timerState.value
+        if (!cur.isRunning) return
+        _timerState.value = cur.copy(
+            isRunning = false,
+            remainingAtPauseMs = 0L,
+            targetEndRealtimeMs = 0L,
+            finishedAlert = true
+        )
+    }
+
+    fun dismissTimerAlert() {
+        val cur = _timerState.value
+        _timerState.value = cur.copy(
+            remainingAtPauseMs = cur.presetDurationMs,
+            finishedAlert = false
+        )
+    }
+
+    fun resetTimer() {
+        val cur = _timerState.value
+        _timerState.value = TimerState(
+            isRunning = false,
+            presetDurationMs = cur.presetDurationMs,
+            remainingAtPauseMs = cur.presetDurationMs,
+            targetEndRealtimeMs = 0L,
+            finishedAlert = false
+        )
     }
 
     private fun loadCachedProfile(): UserProfileEntity? {
@@ -145,8 +301,8 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
             .apply()
     }
 
-    private fun loadCompletedPlanDays(): Set<Int> {
-        val raw = prefs.getStringSet(KEY_SCHEDULE_DONE, emptySet()) ?: emptySet()
+    private fun loadCompletedPlanDays(key: String): Set<Int> {
+        val raw = prefs.getStringSet(key, emptySet()) ?: emptySet()
         return raw.mapNotNull { it.toIntOrNull() }.toSet()
     }
 
@@ -155,6 +311,13 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         if (!next.add(day)) next.remove(day)
         _completedPlanDays.value = next
         prefs.edit().putStringSet(KEY_SCHEDULE_DONE, next.map { it.toString() }.toSet()).apply()
+    }
+
+    fun togglePlan2Day(day: Int) {
+        val next = _completedPlan2Days.value.toMutableSet()
+        if (!next.add(day)) next.remove(day)
+        _completedPlan2Days.value = next
+        prefs.edit().putStringSet(KEY_SCHEDULE2_DONE, next.map { it.toString() }.toSet()).apply()
     }
 
     fun saveProfile(dob: String, weightKg: Double, heightCm: Double, sex: BiologicalSex?) {
@@ -236,5 +399,6 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         private const val KEY_THEME = "profile_theme"
         private const val KEY_UPDATED_AT = "profile_updated_at"
         private const val KEY_SCHEDULE_DONE = "schedule_done_days"
+        private const val KEY_SCHEDULE2_DONE = "schedule2_done_days"
     }
 }

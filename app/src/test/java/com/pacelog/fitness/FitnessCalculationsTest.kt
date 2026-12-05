@@ -108,4 +108,13 @@ class FitnessCalculationsTest {
         assertEquals(25, ScheduleData.days.last().day)
         assertTrue(ScheduleData.days.last().isTestDay)
     }
+
+    @Test
+    fun schedule2Plan_containsAllDays1To24() {
+        assertEquals(24, ScheduleData.days2.size)
+        assertEquals(1, ScheduleData.days2.first().day)
+        assertEquals(24, ScheduleData.days2.last().day)
+        assertTrue(ScheduleData.days2.last().isTestDay)
+        assertEquals(5, ScheduleData.plan2BreathingRules.size)
+    }
 }
