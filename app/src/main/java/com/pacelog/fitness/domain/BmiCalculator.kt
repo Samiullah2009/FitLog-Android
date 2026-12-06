@@ -8,6 +8,11 @@ import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.pow
 
+enum class BmiStandard(val label: String, val subtitle: String) {
+    WHO_GLOBAL("WHO Global", "Standard international cutoffs"),
+    WHO_ASIAN("WHO Asian-Pacific", "Lower cardiometabolic cutoffs")
+}
+
 data class BmiResult(
     val bmi: Double,
     val ageYears: Int,
@@ -16,6 +21,25 @@ data class BmiResult(
     val percentile: Double?,
     val interpretation: String,
     val disclaimer: String = "BMI is a screening measure based on height and weight, not a diagnostic assessment."
+)
+
+data class InternationalBmiResult(
+    val bmi: Double,
+    val ponderalIndex: Double,
+    val newBmiTrefethen: Double,
+    val ageYears: Int,
+    val isUnder18: Boolean,
+    val standard: BmiStandard,
+    val category: String,
+    val clinicalRange: String,
+    val healthyWeightMinKg: Double,
+    val healthyWeightMaxKg: Double,
+    val weightDeltaToHealthyKg: Double, // 0.0 if already healthy, positive = gain needed, negative = lose needed
+    val spectrumFraction: Float, // 0f..1f across 14..42 kg/m^2
+    val tone: String, // "under", "healthy", "over", "obese"
+    val percentile: Double?,
+    val interpretation: String,
+    val disclaimer: String = "BMI is an international screening index (kg/m²). Muscle mass, bone density, and fat distribution are not directly measured."
 )
 
 object BmiCalculator {
@@ -84,6 +108,10 @@ object BmiCalculator {
         return if (z >= 0) 1.0 - p else p
     }
 
+    fun lbsToKg(lbs: Double): Double = lbs * 0.45359237
+
+    fun feetInchesToCm(feet: Double, inches: Double): Double = (feet * 12.0 + inches) * 2.54
+
     fun calculate(
         dateOfBirth: String,
         weightKg: Double,
@@ -91,7 +119,7 @@ object BmiCalculator {
         sex: BiologicalSex?,
         referenceDate: LocalDate = LocalDate.now()
     ): BmiResult {
-        val dob = LocalDate.parse(dateOfBirth)
+        val dob = runCatching { LocalDate.parse(dateOfBirth) }.getOrElse { referenceDate.minusYears(25) }
         val ageYears = ChronoUnit.YEARS.between(dob, referenceDate).toInt().coerceAtLeast(0)
         val ageMonths = ChronoUnit.DAYS.between(dob, referenceDate).toDouble() / 30.4375
         val heightM = heightCm / 100.0
@@ -137,5 +165,115 @@ object BmiCalculator {
             percentile = pct,
             interpretation = "Estimated %.1fth percentile for age and sex.".format(pct)
         )
+    }
+
+    fun calculateInternational(
+        ageYears: Int,
+        weightKg: Double,
+        heightCm: Double,
+        sex: BiologicalSex?,
+        standard: BmiStandard = BmiStandard.WHO_GLOBAL
+    ): InternationalBmiResult {
+        val hM = (heightCm / 100.0).coerceAtLeast(0.4)
+        val bmi = weightKg / (hM * hM)
+        val ponderal = weightKg / (hM * hM * hM)
+        val newBmi = 1.3 * weightKg / hM.pow(2.5)
+        val spectrum = ((bmi - 14.0) / (42.0 - 14.0)).toFloat().coerceIn(0f, 1f)
+
+        val healthyLowBmi = 18.5
+        val healthyHighBmi = if (standard == BmiStandard.WHO_ASIAN) 22.9 else 24.9
+        val minHealthyKg = healthyLowBmi * hM * hM
+        val maxHealthyKg = healthyHighBmi * hM * hM
+        val deltaKg = when {
+            weightKg < minHealthyKg -> minHealthyKg - weightKg
+            weightKg > maxHealthyKg -> maxHealthyKg - weightKg
+            else -> 0.0
+        }
+
+        if (ageYears in 2..17 && sex != null) {
+            val ageMonths = (ageYears * 12.0).coerceIn(24.0, 216.0)
+            val table = if (sex == BiologicalSex.MALE) boysLms else girlsLms
+            val (l, m, s) = interpolateLms(table, ageMonths)
+            val z = if (l != 0.0) ((bmi / m).pow(l) - 1.0) / (l * s) else ln(bmi / m) / s
+            val pct = (normalCdf(z) * 100.0).coerceIn(0.1, 99.9)
+            val (cat, tone, band) = when {
+                pct < 5.0 -> Triple("Underweight (Youth)", "under", "< 5th percentile")
+                pct < 85.0 -> Triple("Healthy Weight (Youth)", "healthy", "5th – 84.9th percentile")
+                pct < 95.0 -> Triple("Overweight (Youth)", "over", "85th – 94.9th percentile")
+                else -> Triple("Obesity (Youth)", "obese", "≥ 95th percentile")
+            }
+            return InternationalBmiResult(
+                bmi = bmi,
+                ponderalIndex = ponderal,
+                newBmiTrefethen = newBmi,
+                ageYears = ageYears,
+                isUnder18 = true,
+                standard = standard,
+                category = cat,
+                clinicalRange = band,
+                healthyWeightMinKg = minHealthyKg,
+                healthyWeightMaxKg = maxHealthyKg,
+                weightDeltaToHealthyKg = deltaKg,
+                spectrumFraction = spectrum,
+                tone = tone,
+                percentile = pct,
+                interpretation = "Age $ageYears (${sex.name.lowercase()}) BMI-for-age: %.1fth percentile.".format(pct)
+            )
+        }
+
+        return if (standard == BmiStandard.WHO_ASIAN) {
+            val (cat, tone, band, interp) = when {
+                bmi < 18.5 -> listOf("Underweight", "under", "< 18.5 kg/m²", "Below the WHO Asian-Pacific healthy weight threshold.")
+                bmi < 23.0 -> listOf("Normal Range (Healthy)", "healthy", "18.5 – 22.9 kg/m²", "Optimal WHO Asian-Pacific metabolic weight band.")
+                bmi < 25.0 -> listOf("Overweight (At Risk)", "over", "23.0 – 24.9 kg/m²", "Elevated cardiometabolic risk band for Asian-Pacific adults.")
+                bmi < 30.0 -> listOf("Obese Class I", "obese", "25.0 – 29.9 kg/m²", "WHO Asian-Pacific Class I obesity range.")
+                else -> listOf("Obese Class II", "obese", "≥ 30.0 kg/m²", "WHO Asian-Pacific Class II obesity range.")
+            }
+            InternationalBmiResult(
+                bmi = bmi,
+                ponderalIndex = ponderal,
+                newBmiTrefethen = newBmi,
+                ageYears = ageYears,
+                isUnder18 = false,
+                standard = standard,
+                category = cat,
+                clinicalRange = band,
+                healthyWeightMinKg = minHealthyKg,
+                healthyWeightMaxKg = maxHealthyKg,
+                weightDeltaToHealthyKg = deltaKg,
+                spectrumFraction = spectrum,
+                tone = tone,
+                percentile = null,
+                interpretation = interp
+            )
+        } else {
+            val (cat, tone, band, interp) = when {
+                bmi < 16.0 -> listOf("Severe Thinness", "under", "< 16.0 kg/m²", "WHO Severe Thinness classification.")
+                bmi < 17.0 -> listOf("Moderate Thinness", "under", "16.0 – 16.9 kg/m²", "WHO Moderate Thinness classification.")
+                bmi < 18.5 -> listOf("Mild Thinness", "under", "17.0 – 18.4 kg/m²", "WHO Mild Thinness classification.")
+                bmi < 25.0 -> listOf("Normal Range (Healthy)", "healthy", "18.5 – 24.9 kg/m²", "WHO International healthy weight range.")
+                bmi < 30.0 -> listOf("Overweight (Pre-obese)", "over", "25.0 – 29.9 kg/m²", "WHO International pre-obese / overweight range.")
+                bmi < 35.0 -> listOf("Obese Class I", "obese", "30.0 – 34.9 kg/m²", "WHO International Class I obesity range.")
+                bmi < 40.0 -> listOf("Obese Class II", "obese", "35.0 – 39.9 kg/m²", "WHO International Class II obesity range.")
+                else -> listOf("Obese Class III", "obese", "≥ 40.0 kg/m²", "WHO International Class III obesity range.")
+            }
+            InternationalBmiResult(
+                bmi = bmi,
+                ponderalIndex = ponderal,
+                newBmiTrefethen = newBmi,
+                ageYears = ageYears,
+                isUnder18 = false,
+                standard = standard,
+                category = cat,
+                clinicalRange = band,
+                healthyWeightMinKg = minHealthyKg,
+                healthyWeightMaxKg = maxHealthyKg,
+                weightDeltaToHealthyKg = deltaKg,
+                spectrumFraction = spectrum,
+                tone = tone,
+                percentile = null,
+                interpretation = interp
+            )
+        }
     }
 }

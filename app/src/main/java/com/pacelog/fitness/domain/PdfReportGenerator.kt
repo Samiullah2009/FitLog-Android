@@ -39,7 +39,7 @@ object PdfReportGenerator {
 
     private val darkText = Color.rgb(24, 33, 43)
     private val mutedText = Color.rgb(92, 106, 122)
-    private val accentGreen = Color.rgb(22, 134, 91)
+    private val accentGreen = Color.rgb(14, 159, 110)
     private val lineColor = Color.rgb(222, 228, 235)
     private val softBg = Color.rgb(247, 249, 251)
 
@@ -100,14 +100,14 @@ object PdfReportGenerator {
             canvas.drawColor(Color.WHITE)
 
             val hAccent = Paint(sectionPaint).apply { textSize = 10f }
-            canvas.drawText("FitLog", MARGIN_X, 34f, hAccent)
-            canvas.drawText(headerTitle, MARGIN_X + 38f, 34f, mutedPaint)
+            canvas.drawText("StridePulse", MARGIN_X, 34f, hAccent)
+            canvas.drawText(headerTitle, MARGIN_X + 64f, 34f, mutedPaint)
             val dateText = "Generated ${LocalDate.now()}"
             canvas.drawText(dateText, PAGE_W - MARGIN_X - mutedPaint.measureText(dateText), 34f, mutedPaint)
             canvas.drawLine(MARGIN_X, 42f, PAGE_W - MARGIN_X, 42f, linePaint)
 
             canvas.drawLine(MARGIN_X, 804f, PAGE_W - MARGIN_X, 804f, linePaint)
-            canvas.drawText("FitLog Personal Fitness Journal · Offline Export", MARGIN_X, 820f, mutedPaint)
+            canvas.drawText("StridePulse Personal Fitness Journal · Offline Export", MARGIN_X, 820f, mutedPaint)
             val pText = "Page $pageNum"
             canvas.drawText(pText, PAGE_W - MARGIN_X - mutedPaint.measureText(pText), 820f, mutedPaint)
 
@@ -150,10 +150,10 @@ object PdfReportGenerator {
             y += 14f
         }
 
-        fun drawDayBlock(raw: WorkoutEntity) {
+        fun drawDayBlock(raw: WorkoutEntity, weightKg: Double) {
             val w = migrateLegacyWorkout(raw)
-            val t = FitnessCalculations.computeDayTotals(w)
-            ensureSpace(58f)
+            val t = FitnessCalculations.computeDayTotals(w, weightKg)
+            ensureSpace(64f)
             page!!.canvas.drawRect(MARGIN_X, y - 12f, PAGE_W - MARGIN_X, y + 10f, fillPaint)
             page!!.canvas.drawText("Day ${w.dayNumber}", MARGIN_X + 8f, y + 2f, bodyBoldPaint)
             val dW = mutedPaint.measureText(w.date)
@@ -185,7 +185,7 @@ object PdfReportGenerator {
             }
 
             y += 4f
-            drawSection("Overall Daily Summary", false)
+            drawSection("Overall Daily Summary & Active Burn", false)
             drawRow(
                 "Outdoor",
                 "%.2f km · %.1f min (walk/jog/run)".format(t.totalOutdoorDistanceKm, t.totalOutdoorTimeMin)
@@ -193,6 +193,11 @@ object PdfReportGenerator {
             drawRow(
                 "Gym",
                 "${t.totalGymSets} sets · ${t.totalGymReps} reps · ${FitnessCalculations.formatDurationSeconds(t.totalGymHoldSeconds)} holds"
+            )
+            drawRow(
+                "Active Calories Burned (Min–Max)",
+                "${t.totalCalories.minKcal} – ${t.totalCalories.maxKcal} kcal (Out: ${t.outdoorCalories.format()} · Gym: ${t.gymCalories.format()})",
+                true
             )
             y += 10f
         }
@@ -305,12 +310,11 @@ object PdfReportGenerator {
                     )
                 }
             } catch (_: Throwable) {
-                // Scoped storage on Android 11+ without All Files Access -> save via MediaStore
+                // Fall through cleanly
             }
         }
 
-        // Priority 3 (Android 10-15 scoped storage fallback without special permissions):
-        // Try removable SD volume via MediaStore first, then internal primary Documents/fitness log/pdf
+        // Priority 3 (Android 10-15 scoped storage fallback without special permissions)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val volumeNames = MediaStore.getExternalVolumeNames(context)
             val sdVolume = volumeNames.firstOrNull { it != MediaStore.VOLUME_EXTERNAL_PRIMARY }
@@ -357,11 +361,16 @@ object PdfReportGenerator {
         )
     }
 
-    fun saveDayPdf(context: Context, workout: WorkoutEntity): PdfSaveResult {
+    fun saveDayPdf(
+        context: Context,
+        workout: WorkoutEntity,
+        weightKg: Double = 70.0,
+        profileName: String = "Athlete"
+    ): PdfSaveResult {
         val doc = PdfDocument()
-        val cursor = Cursor(doc, "Day ${workout.dayNumber} Report")
-        cursor.drawTitle("Day ${workout.dayNumber} — Workout Summary", workout.date)
-        cursor.drawDayBlock(workout)
+        val cursor = Cursor(doc, "Day ${workout.dayNumber} Report · $profileName")
+        cursor.drawTitle("Day ${workout.dayNumber} — Workout Summary", "${workout.date} · Profile: $profileName (${"%.1f".format(weightKg)} kg)")
+        cursor.drawDayBlock(workout, weightKg)
         cursor.finish()
 
         val baos = ByteArrayOutputStream()
@@ -370,7 +379,7 @@ object PdfReportGenerator {
 
         return persistPdfBytes(
             context,
-            "fitlog-day-${workout.dayNumber}-${workout.date}.pdf",
+            "stridepulse-day-${workout.dayNumber}-${workout.date}.pdf",
             baos.toByteArray()
         )
     }
@@ -381,15 +390,22 @@ object PdfReportGenerator {
         title: String,
         startDate: String,
         endDate: String,
-        slug: String
+        slug: String,
+        weightKg: Double = 70.0,
+        profileName: String = "Athlete"
     ): PdfSaveResult {
-        val report = FitnessCalculations.computeReport(allWorkouts, startDate, endDate)
+        val report = FitnessCalculations.computeReport(allWorkouts, startDate, endDate, weightKg)
         val doc = PdfDocument()
-        val cursor = Cursor(doc, title)
+        val cursor = Cursor(doc, "$title · $profileName")
         cursor.drawTitle(
             title,
-            "$startDate to $endDate · ${report.recordedDays} recorded / ${report.calendarDays} calendar days"
+            "$profileName (${"%.1f".format(weightKg)} kg) · $startDate to $endDate · ${report.recordedDays}/${report.calendarDays} days"
         )
+
+        cursor.drawSection("Active Calories Burned (MET Range)", true)
+        cursor.drawRow("Total Workout Burn (Min–Max)", "${report.totalCaloriesMin} – ${report.totalCaloriesMax} kcal", true)
+        cursor.drawRow("Average Active Burn / Day", "${report.avgCaloriesMinPerRecordedDay} – ${report.avgCaloriesMaxPerRecordedDay} kcal")
+        cursor.drawRow("Peak Single-Day Max Burn", "${report.bestCaloriesDayMax} kcal")
 
         cursor.drawSection("Session 1 — Outdoor Totals & Averages", true)
         cursor.drawRow("Cycling", "%.2f km (avg %.2f km/day)".format(report.totalCyclingKm, report.avgCyclingKmPerRecordedDay))
@@ -406,7 +422,7 @@ object PdfReportGenerator {
         cursor.drawRow("Total Gym Sets", "${report.totalGymSets} sets", true)
 
         cursor.drawSection("Daily Workout Records (${report.filteredWorkouts.size})", false)
-        report.filteredWorkouts.forEach { cursor.drawDayBlock(it) }
+        report.filteredWorkouts.forEach { cursor.drawDayBlock(it, weightKg) }
 
         cursor.finish()
         val baos = ByteArrayOutputStream()
@@ -424,7 +440,7 @@ object PdfReportGenerator {
         runCatching {
             context.startActivity(Intent.createChooser(intent, "Open PDF"))
         }.onFailure {
-            sharePdfUri(context, uri, "FitLog PDF")
+            sharePdfUri(context, uri, "StridePulse PDF")
         }
     }
 

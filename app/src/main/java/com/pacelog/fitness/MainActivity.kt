@@ -42,10 +42,13 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.pacelog.fitness.data.DarkPaletteStyle
 import com.pacelog.fitness.data.ThemeMode
 import com.pacelog.fitness.ui.PaceLogViewModel
 import com.pacelog.fitness.ui.ProfileUiState
 import com.pacelog.fitness.ui.components.FitLogIcons
+import com.pacelog.fitness.ui.screens.AuthAccountScreen
+import com.pacelog.fitness.ui.screens.BmiCalculatorScreen
 import com.pacelog.fitness.ui.screens.DashboardScreen
 import com.pacelog.fitness.ui.screens.HistoryScreen
 import com.pacelog.fitness.ui.screens.OnboardingScreen
@@ -56,7 +59,7 @@ import com.pacelog.fitness.ui.screens.StartupSplashScreen
 import com.pacelog.fitness.ui.screens.StopwatchTimerScreen
 import com.pacelog.fitness.ui.screens.WorkoutLoggerScreen
 import com.pacelog.fitness.ui.screens.WorkoutSummaryScreen
-import com.pacelog.fitness.ui.theme.FitColors
+import com.pacelog.fitness.ui.theme.LocalGlassPalette
 import com.pacelog.fitness.ui.theme.PaceLogTheme
 import java.time.LocalDate
 
@@ -67,6 +70,7 @@ private sealed interface ScreenRoute {
     data class Logger(val workoutId: String?, val isDay1: Boolean, val isMissed: Boolean) : ScreenRoute
     data class Summary(val workoutId: String) : ScreenRoute
     data class StopwatchTimer(val returnToTab: NavTab) : ScreenRoute
+    data class BmiCalculator(val returnToTab: NavTab) : ScreenRoute
 }
 
 class MainActivity : ComponentActivity() {
@@ -81,6 +85,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val profileState by viewModel.profileState.collectAsState()
+            val accounts by viewModel.accounts.collectAsState()
+            val activeAccount by viewModel.activeAccount.collectAsState()
+            val accountProfiles by viewModel.accountProfiles.collectAsState()
             val workouts by viewModel.workouts.collectAsState()
             val workoutUiItems by viewModel.workoutUiItems.collectAsState()
             val weeklySummary by viewModel.weeklySummary.collectAsState()
@@ -91,10 +98,13 @@ class MainActivity : ComponentActivity() {
             var route by remember { mutableStateOf<ScreenRoute>(ScreenRoute.Tab(NavTab.DASHBOARD)) }
             var splashDone by remember { mutableStateOf(false) }
 
-            val activeTheme = (profileState as? ProfileUiState.Ready)?.profile?.themeMode ?: ThemeMode.LIGHT
+            val readyProfile = (profileState as? ProfileUiState.Ready)?.profile
+            val activeTheme = readyProfile?.themeMode ?: ThemeMode.DARK
+            val activeDarkPalette = readyProfile?.darkPalette ?: DarkPaletteStyle.OBSIDIAN_EMERALD
             val isClockActive = stopwatchState.isRunning || timerState.isRunning
 
-            PaceLogTheme(themeMode = activeTheme) {
+            PaceLogTheme(themeMode = activeTheme, darkPaletteStyle = activeDarkPalette) {
+                val glass = LocalGlassPalette.current
                 Box(modifier = Modifier.fillMaxSize()) {
                     when (val state = profileState) {
                         ProfileUiState.Loading -> {
@@ -104,6 +114,21 @@ class MainActivity : ComponentActivity() {
                                     .background(MaterialTheme.colorScheme.background)
                             )
                         }
+                        ProfileUiState.NeedsAuth -> {
+                            Scaffold(
+                                contentWindowInsets = WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                                )
+                            ) { innerPadding ->
+                                Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                                    AuthAccountScreen(
+                                        existingAccounts = accounts,
+                                        onSignIn = { u, p, onErr -> viewModel.loginAccount(u, p, onErr) },
+                                        onCreateAccount = { u, d, p, onErr -> viewModel.registerAccount(u, d, p, onErr) }
+                                    )
+                                }
+                            }
+                        }
                         ProfileUiState.NeedsOnboarding -> {
                             Scaffold(
                                 contentWindowInsets = WindowInsets.safeDrawing.only(
@@ -111,9 +136,12 @@ class MainActivity : ComponentActivity() {
                                 )
                             ) { innerPadding ->
                                 Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                                    OnboardingScreen(onComplete = { dob, w, h, sex ->
-                                        viewModel.saveProfile(dob, w, h, sex)
-                                    })
+                                    OnboardingScreen(
+                                        accountDisplayName = activeAccount?.displayName ?: "My Profile",
+                                        onComplete = { pName, dob, w, h, sex, goal, actLevel ->
+                                            viewModel.completeOnboardingProfile(pName, dob, w, h, sex, goal, actLevel)
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -124,8 +152,8 @@ class MainActivity : ComponentActivity() {
                                 if (workouts.isEmpty()) 1 else workouts.count { it.date < todayStr } + 1
                             }
                             val navItemColors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = FitColors.EmeraldHero,
-                                selectedTextColor = FitColors.EmeraldHero,
+                                selectedIconColor = glass.accentColor,
+                                selectedTextColor = glass.accentColor,
                                 indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -207,6 +235,12 @@ class MainActivity : ComponentActivity() {
                                                 onBack = { route = ScreenRoute.Tab(r.returnToTab) }
                                             )
                                         }
+                                        is ScreenRoute.BmiCalculator -> {
+                                            BmiCalculatorScreen(
+                                                activeProfile = activeProfile,
+                                                onBack = { route = ScreenRoute.Tab(r.returnToTab) }
+                                            )
+                                        }
                                         is ScreenRoute.Logger -> {
                                             val existing = r.workoutId?.let { id -> workouts.find { it.id == id } }
                                             WorkoutLoggerScreen(
@@ -229,6 +263,7 @@ class MainActivity : ComponentActivity() {
                                             val w = workouts.find { it.id == r.workoutId }
                                             if (w != null) {
                                                 WorkoutSummaryScreen(
+                                                    profile = activeProfile,
                                                     workout = w,
                                                     onEdit = { route = ScreenRoute.Logger(w.id, isDay1 = false, isMissed = false) },
                                                     onDelete = {
@@ -242,6 +277,7 @@ class MainActivity : ComponentActivity() {
                                         is ScreenRoute.Tab -> when (r.tab) {
                                             NavTab.DASHBOARD -> DashboardScreen(
                                                 profile = activeProfile,
+                                                profileCount = accountProfiles.size,
                                                 workoutItems = workoutUiItems,
                                                 weeklySummary = weeklySummary,
                                                 isClockActive = isClockActive,
@@ -260,11 +296,18 @@ class MainActivity : ComponentActivity() {
                                                 onOpenStopwatchTimer = {
                                                     route = ScreenRoute.StopwatchTimer(NavTab.DASHBOARD)
                                                 },
+                                                onOpenBmiCalculator = {
+                                                    route = ScreenRoute.BmiCalculator(NavTab.DASHBOARD)
+                                                },
+                                                onOpenProfile = {
+                                                    route = ScreenRoute.Tab(NavTab.PROFILE)
+                                                },
                                                 onOpenWorkout = { route = ScreenRoute.Summary(it.id) },
                                                 onOpenReports = { route = ScreenRoute.Tab(NavTab.REPORTS) },
                                                 onOpenSchedule = { route = ScreenRoute.Tab(NavTab.SCHEDULE) }
                                             )
                                             NavTab.HISTORY -> HistoryScreen(
+                                                profile = activeProfile,
                                                 workoutItems = workoutUiItems,
                                                 onOpenWorkout = { route = ScreenRoute.Summary(it.id) },
                                                 onLogMissedDay = {
@@ -281,11 +324,30 @@ class MainActivity : ComponentActivity() {
                                                     route = ScreenRoute.StopwatchTimer(NavTab.SCHEDULE)
                                                 }
                                             )
-                                            NavTab.REPORTS -> ReportsScreen(workouts = workouts)
-                                            NavTab.PROFILE -> ProfileSettingsScreen(
+                                            NavTab.REPORTS -> ReportsScreen(
                                                 profile = activeProfile,
-                                                onSaveProfile = { dob, w, h, sex -> viewModel.saveProfile(dob, w, h, sex) },
+                                                workouts = workouts
+                                            )
+                                            NavTab.PROFILE -> ProfileSettingsScreen(
+                                                account = activeAccount,
+                                                profiles = accountProfiles,
+                                                profile = activeProfile,
+                                                onSwitchProfile = { viewModel.switchProfile(it) },
+                                                onCreateProfile = { n, d, w, h, s, g, a, done ->
+                                                    viewModel.createAdditionalProfile(n, d, w, h, s, g, a, done)
+                                                },
+                                                onDeleteProfile = { pid, err -> viewModel.deleteProfile(pid, err) },
+                                                onSetAccountPassword = { p, err, ok -> viewModel.setAccountPassword(p, err, ok) },
+                                                onLockOrSwitchAccount = {
+                                                    route = ScreenRoute.Tab(NavTab.DASHBOARD)
+                                                    viewModel.lockOrSwitchAccount()
+                                                },
+                                                onSaveDetailedProfile = { viewModel.saveDetailedProfile(it) },
                                                 onSetTheme = { viewModel.setThemeMode(it) },
+                                                onSetDarkPalette = { viewModel.setDarkPalette(it) },
+                                                onOpenBmiCalculator = {
+                                                    route = ScreenRoute.BmiCalculator(NavTab.PROFILE)
+                                                },
                                                 onExportJson = { viewModel.exportJson() },
                                                 onExportCsv = { viewModel.exportCsv() },
                                                 onRestoreBackup = { viewModel.restoreBackup(it) }

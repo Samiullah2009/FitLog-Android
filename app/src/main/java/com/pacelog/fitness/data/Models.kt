@@ -13,7 +13,36 @@ import kotlinx.serialization.json.Json
 enum class ThemeMode { LIGHT, DARK, SYSTEM }
 
 @Serializable
+enum class DarkPaletteStyle(
+    val displayName: String,
+    val subtitle: String
+) {
+    OBSIDIAN_EMERALD("Obsidian Emerald", "Deep slate + electric mint"),
+    MIDNIGHT_SAPPHIRE("Midnight Sapphire", "Ocean navy + luminous cyan"),
+    AMOLED_BLACK("AMOLED True Black", "Zero-pixel black · max battery"),
+    NORDIC_SLATE("Nordic Charcoal", "Warm charcoal + coral & mint")
+}
+
+@Serializable
 enum class BiologicalSex { MALE, FEMALE }
+
+@Serializable
+enum class FitnessGoal(val label: String) {
+    ENDURANCE_RUN("1.6 km Endurance"),
+    FAT_LOSS("Fat Loss & Conditioning"),
+    MUSCLE_STRENGTH("Strength & Muscle"),
+    GENERAL_FITNESS("General Wellness"),
+    ATHLETIC_PEAK("Athletic Performance")
+}
+
+@Serializable
+enum class ActivityLevel(val label: String, val multiplier: Double) {
+    SEDENTARY("Sedentary (Desk / Minimal)", 1.2),
+    LIGHT("Lightly Active (1–2 d/wk)", 1.375),
+    MODERATE("Moderately Active (3–5 d/wk)", 1.55),
+    ACTIVE("Very Active (6–7 d/wk)", 1.725),
+    ATHLETE("Athlete / Twice Daily", 1.9)
+}
 
 @Serializable
 enum class OutdoorActivityType { CYCLING, WALKING, JOGGING, RUNNING }
@@ -124,26 +153,62 @@ data class AdditionalExercise(
 )
 
 @Immutable
-@Entity(tableName = "user_profile")
+@Entity(
+    tableName = "accounts",
+    indices = [Index(name = "index_accounts_username", value = ["username"], unique = true)]
+)
 @Serializable
-data class UserProfileEntity(
-    @PrimaryKey val id: Int = 1,
-    val dateOfBirth: String,
-    val weightKg: Double,
-    val heightCm: Double,
-    val sex: BiologicalSex? = null,
-    val themeMode: ThemeMode = ThemeMode.LIGHT,
-    val updatedAt: String
+data class AccountEntity(
+    @PrimaryKey val id: String,
+    val username: String,
+    val displayName: String,
+    val passwordHash: String, // PBKDF2 salted hash; empty only for auto-migrated legacy local account until user sets one
+    val activeProfileId: String,
+    val createdAt: String,
+    val lastLoginAt: String
 )
 
 @Immutable
 @Entity(
+    tableName = "user_profiles",
+    indices = [Index(name = "index_user_profiles_accountId", value = ["accountId"])]
+)
+@Serializable
+data class UserProfileEntity(
+    @PrimaryKey val id: String = DEFAULT_PROFILE_ID,
+    val accountId: String = DEFAULT_ACCOUNT_ID,
+    val profileName: String = "My Profile",
+    val dateOfBirth: String,
+    val weightKg: Double,
+    val heightCm: Double,
+    val sex: BiologicalSex? = null,
+    val targetWeightKg: Double? = null,
+    val fitnessGoal: FitnessGoal = FitnessGoal.ENDURANCE_RUN,
+    val activityLevel: ActivityLevel = ActivityLevel.MODERATE,
+    val restingHrBpm: Int? = null,
+    val waistCm: Double? = null,
+    val neckCm: Double? = null,
+    val hipCm: Double? = null,
+    val bioNote: String? = null,
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val darkPalette: DarkPaletteStyle = DarkPaletteStyle.OBSIDIAN_EMERALD,
+    val updatedAt: String
+) {
+    companion object {
+        const val DEFAULT_ACCOUNT_ID = "default-account"
+        const val DEFAULT_PROFILE_ID = "default-profile"
+    }
+}
+
+@Immutable
+@Entity(
     tableName = "workouts",
-    indices = [Index(value = ["date"], unique = true)]
+    indices = [Index(name = "index_workouts_profileId_date", value = ["profileId", "date"], unique = true)]
 )
 @Serializable
 data class WorkoutEntity(
     @PrimaryKey val id: String,
+    val profileId: String = UserProfileEntity.DEFAULT_PROFILE_ID,
     val dayNumber: Int,
     val date: String, // YYYY-MM-DD
     // Legacy v1 fields preserved for zero-loss Room migration
@@ -205,11 +270,32 @@ class FitnessTypeConverters {
     fun fromSex(value: BiologicalSex?): String? = value?.name
 
     @TypeConverter
-    fun toSex(value: String?): BiologicalSex? = value?.let { BiologicalSex.valueOf(it) }
+    fun toSex(value: String?): BiologicalSex? = value?.let { runCatching { BiologicalSex.valueOf(it) }.getOrNull() }
 
     @TypeConverter
     fun fromTheme(value: ThemeMode): String = value.name
 
     @TypeConverter
-    fun toTheme(value: String): ThemeMode = ThemeMode.valueOf(value)
+    fun toTheme(value: String): ThemeMode = runCatching { ThemeMode.valueOf(value) }.getOrDefault(ThemeMode.DARK)
+
+    @TypeConverter
+    fun fromDarkPalette(value: DarkPaletteStyle): String = value.name
+
+    @TypeConverter
+    fun toDarkPalette(value: String): DarkPaletteStyle =
+        runCatching { DarkPaletteStyle.valueOf(value) }.getOrDefault(DarkPaletteStyle.OBSIDIAN_EMERALD)
+
+    @TypeConverter
+    fun fromFitnessGoal(value: FitnessGoal): String = value.name
+
+    @TypeConverter
+    fun toFitnessGoal(value: String): FitnessGoal =
+        runCatching { FitnessGoal.valueOf(value) }.getOrDefault(FitnessGoal.ENDURANCE_RUN)
+
+    @TypeConverter
+    fun fromActivityLevel(value: ActivityLevel): String = value.name
+
+    @TypeConverter
+    fun toActivityLevel(value: String): ActivityLevel =
+        runCatching { ActivityLevel.valueOf(value) }.getOrDefault(ActivityLevel.MODERATE)
 }

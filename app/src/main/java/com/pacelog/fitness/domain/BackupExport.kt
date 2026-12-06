@@ -10,9 +10,9 @@ import java.time.Instant
 
 @Serializable
 data class BackupPayload(
-    val schemaVersion: Int = 2,
+    val schemaVersion: Int = 4,
     val exportedAt: String = Instant.now().toString(),
-    val app: String = "FitLog",
+    val app: String = "StridePulse",
     val profile: UserProfileEntity? = null,
     val workouts: List<WorkoutEntity> = emptyList()
 )
@@ -40,16 +40,16 @@ object BackupExport {
         payload.copy(workouts = reindexed)
     }
 
-    fun exportCsv(workouts: List<WorkoutEntity>): String {
+    fun exportCsv(workouts: List<WorkoutEntity>, weightKg: Double = 70.0): String {
         val sorted = workouts.map { migrateLegacyWorkout(it) }
             .sortedBy { it.date }
             .mapIndexed { idx, w -> w.copy(dayNumber = idx + 1) }
         val sb = StringBuilder()
-        sb.appendLine("Day,Date,OutdoorEntries,Cycling(km),Walking(m),Walking(min),Jogging(m),Jogging(min),Running(m),Running(min),GymSets,InclinedPushups,KneePushups,Plank(s),NormalHang(s),WideHang(s)")
+        sb.appendLine("Day,Date,OutdoorEntries,Cycling(km),Walking(m),Walking(min),Jogging(m),Jogging(min),Running(m),Running(min),GymSets,InclinedPushups,KneePushups,Plank(s),NormalHang(s),WideHang(s),CaloriesMin(kcal),CaloriesMax(kcal)")
         for (w in sorted) {
-            val t = FitnessCalculations.computeDayTotals(w)
+            val t = FitnessCalculations.computeDayTotals(w, weightKg)
             sb.appendLine(
-                "${w.dayNumber},${w.date},${t.outdoorEntriesCount},%.2f,%.0f,%.1f,%.0f,%.1f,%.0f,%.1f,${t.totalGymSets},${t.inclinedReps},${t.kneeReps},${t.plankSeconds},${t.normalHangSeconds},${t.wideHangSeconds}"
+                "${w.dayNumber},${w.date},${t.outdoorEntriesCount},%.2f,%.0f,%.1f,%.0f,%.1f,%.0f,%.1f,${t.totalGymSets},${t.inclinedReps},${t.kneeReps},${t.plankSeconds},${t.normalHangSeconds},${t.wideHangSeconds},${t.totalCalories.minKcal},${t.totalCalories.maxKcal}"
                     .format(t.cyclingKm, t.walkingDistanceM, t.walkingTimeMin, t.joggingDistanceM, t.joggingTimeMin, t.runningDistanceM, t.runningTimeMin)
             )
         }

@@ -1,17 +1,41 @@
 package com.pacelog.fitness.domain
 
 import androidx.compose.runtime.Immutable
+import com.pacelog.fitness.data.BiologicalSex
 import com.pacelog.fitness.data.DistanceUnit
 import com.pacelog.fitness.data.DurationUnit
+import com.pacelog.fitness.data.GymExerciseEntry
 import com.pacelog.fitness.data.GymExerciseType
 import com.pacelog.fitness.data.GymMeasurementType
 import com.pacelog.fitness.data.OutdoorActivityEntry
 import com.pacelog.fitness.data.OutdoorActivityType
+import com.pacelog.fitness.data.UserProfileEntity
 import com.pacelog.fitness.data.WorkoutEntity
 import com.pacelog.fitness.data.migrateLegacyWorkout
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlin.math.log10
+import kotlin.math.roundToInt
+
+@Immutable
+data class CalorieRange(
+    val minKcal: Int,
+    val maxKcal: Int
+) {
+    fun format(): String = "$minKcal–$maxKcal kcal"
+}
+
+@Immutable
+data class ProfileBiometricsSummary(
+    val ageYears: Int,
+    val bmrKcal: Int,
+    val tdeeKcal: Int,
+    val dailyWaterLiters: Double,
+    val waistToHeightRatio: Double?,
+    val bodyFatPercent: Double?,
+    val targetWeightDeltaKg: Double?
+)
 
 @Immutable
 data class DayTotals(
@@ -42,7 +66,10 @@ data class DayTotals(
     val wideHangSets: Int,
     val wideHangSeconds: Int,
     val totalGymReps: Int,
-    val totalGymHoldSeconds: Int
+    val totalGymHoldSeconds: Int,
+    val outdoorCalories: CalorieRange = CalorieRange(0, 0),
+    val gymCalories: CalorieRange = CalorieRange(0, 0),
+    val totalCalories: CalorieRange = CalorieRange(0, 0)
 )
 
 enum class ReportPeriod(val label: String) {
@@ -90,6 +117,11 @@ data class ReportSummary(
     val totalWideHangSets: Int,
     val totalWideHangSeconds: Int,
     val totalGymSets: Int,
+    val totalCaloriesMin: Int = 0,
+    val totalCaloriesMax: Int = 0,
+    val avgCaloriesMinPerRecordedDay: Int = 0,
+    val avgCaloriesMaxPerRecordedDay: Int = 0,
+    val bestCaloriesDayMax: Int = 0,
     val bestCyclingKm: Double,
     val bestWalkingDistanceM: Double,
     val bestRunningDistanceM: Double,
@@ -99,7 +131,204 @@ data class ReportSummary(
 )
 
 object FitnessCalculations {
-    fun computeDayTotals(raw: WorkoutEntity): DayTotals {
+
+    /**
+     * Compendium of Physical Activities MET calorie equation:
+     * kcal = MET * 3.5 * weightKg / 200.0 * durationMin
+     * Returns physiological [min, max] kcal range per individual outdoor entry.
+     */
+    fun estimateOutdoorEntryCalories(entry: OutdoorActivityEntry, weightKg: Double): CalorieRange {
+        val w = weightKg.coerceIn(25.0, 250.0)
+        val distKm = entry.totalDistanceKm().coerceAtLeast(0.0)
+        val durMin = entry.totalDurationMinutes().coerceAtLeast(0.0)
+
+        return when (entry.type) {
+            OutdoorActivityType.CYCLING -> {
+                if (distKm <= 0.0) return CalorieRange(0, 0)
+                // Distance-based cycling range (recreational ~14 km/h MET 4.8 to vigorous ~21 km/h MET 8.5)
+                val minK = (distKm * w * 0.34).roundToInt().coerceAtLeast(1)
+                val maxK = (distKm * w * 0.50).roundToInt().coerceAtLeast(minK)
+                CalorieRange(minK, maxK)
+            }
+            OutdoorActivityType.WALKING -> {
+                if (distKm <= 0.0 && durMin <= 0.0) return CalorieRange(0, 0)
+                if (durMin > 0.0 && distKm > 0.0) {
+                    val speedKmh = distKm / (durMin / 60.0)
+                    val (metMin, metMax) = when {
+                        speedKmh < 3.2 -> 2.3 to 2.8
+                        speedKmh < 4.5 -> 3.0 to 3.6
+                        speedKmh < 5.6 -> 3.8 to 4.4
+                        speedKmh < 6.8 -> 4.8 to 5.6
+                        else -> 6.0 to 7.0
+                    }
+                    val minK = (metMin * 3.5 * w / 200.0 * durMin).roundToInt().coerceAtLeast(1)
+                    val maxK = (metMax * 3.5 * w / 200.0 * durMin).roundToInt().coerceAtLeast(minK)
+                    CalorieRange(minK, maxK)
+                } else if (durMin > 0.0) {
+                    val minK = (3.0 * 3.5 * w / 200.0 * durMin).roundToInt().coerceAtLeast(1)
+                    val maxK = (4.3 * 3.5 * w / 200.0 * durMin).roundToInt().coerceAtLeast(minK)
+                    CalorieRange(minK, maxK)
+                } else {
+                    val minK = (distKm * w * 0.48).roundToInt().coerceAtLeast(1)
+                    val maxK = (distKm * w * 0.65).roundToInt().coerceAtLeast(minK)
+                    CalorieRange(minK, maxK)
+                }
+            }
+            OutdoorActivityType.JOGGING -> {
+                if (distKm <= 0.0 && durMin <= 0.0) return CalorieRange(0, 0)
+                if (durMin > 0.0 && distKm > 0.0) {
+                    val speedKmh = distKm / (durMin / 60.0)
+                    val (metMin, metMax) = when {
+                        speedKmh < 7.0 -> 6.0 to 7.0
+                        speedKmh < 8.5 -> 7.5 to 8.8
+                        else -> 8.8 to 9.8
+                    }
+                    val minK = (metMin * 3.5 * w / 200.0 * durMin).roundToInt().coerceAtLeast(1)
+                    val maxK = (metMax * 3.5 * w / 200.0 * durMin).roundToInt().coerceAtLeast(minK)
+                    CalorieRange(minK, maxK)
+                } else if (durMin > 0.0) {
+                    val minK = (6.8 * 3.5 * w / 200.0 * durMin).roundToInt().coerceAtLeast(1)
+                    val maxK = (8.3 * 3.5 * w / 200.0 * durMin).roundToInt().coerceAtLeast(minK)
+                    CalorieRange(minK, maxK)
+                } else {
+                    val minK = (distKm * w * 0.85).roundToInt().coerceAtLeast(1)
+                    val maxK = (distKm * w * 1.02).roundToInt().coerceAtLeast(minK)
+                    CalorieRange(minK, maxK)
+                }
+            }
+            OutdoorActivityType.RUNNING -> {
+                if (distKm <= 0.0 && durMin <= 0.0) return CalorieRange(0, 0)
+                if (durMin > 0.0 && distKm > 0.0) {
+                    val speedKmh = distKm / (durMin / 60.0)
+                    val (metMin, metMax) = when {
+                        speedKmh < 9.0 -> 8.3 to 9.3
+                        speedKmh < 10.8 -> 9.8 to 10.8
+                        speedKmh < 12.2 -> 11.0 to 12.0
+                        speedKmh < 13.8 -> 11.8 to 13.0
+                        speedKmh < 16.0 -> 13.3 to 14.8
+                        else -> 15.5 to 17.5
+                    }
+                    val minK = (metMin * 3.5 * w / 200.0 * durMin).roundToInt().coerceAtLeast(1)
+                    val maxK = (metMax * 3.5 * w / 200.0 * durMin).roundToInt().coerceAtLeast(minK)
+                    CalorieRange(minK, maxK)
+                } else if (durMin > 0.0) {
+                    val minK = (9.5 * 3.5 * w / 200.0 * durMin).roundToInt().coerceAtLeast(1)
+                    val maxK = (11.5 * 3.5 * w / 200.0 * durMin).roundToInt().coerceAtLeast(minK)
+                    CalorieRange(minK, maxK)
+                } else {
+                    val minK = (distKm * w * 0.95).roundToInt().coerceAtLeast(1)
+                    val maxK = (distKm * w * 1.12).roundToInt().coerceAtLeast(minK)
+                    CalorieRange(minK, maxK)
+                }
+            }
+        }
+    }
+
+    fun estimateGymEntryCalories(entry: GymExerciseEntry, weightKg: Double): CalorieRange {
+        val w = weightKg.coerceIn(25.0, 250.0)
+        val total = entry.sets.sum().coerceAtLeast(0)
+        if (total <= 0) return CalorieRange(0, 0)
+        val scale = w / 70.0
+        return when (entry.type) {
+            GymExerciseType.INCLINED_PUSHUPS -> {
+                val minK = (total * 0.22 * scale).roundToInt().coerceAtLeast(1)
+                val maxK = (total * 0.36 * scale).roundToInt().coerceAtLeast(minK)
+                CalorieRange(minK, maxK)
+            }
+            GymExerciseType.KNEE_PUSHUPS -> {
+                val minK = (total * 0.18 * scale).roundToInt().coerceAtLeast(1)
+                val maxK = (total * 0.30 * scale).roundToInt().coerceAtLeast(minK)
+                CalorieRange(minK, maxK)
+            }
+            GymExerciseType.PLANK -> {
+                val mins = total / 60.0
+                val minK = (3.5 * 3.5 * w / 200.0 * mins).roundToInt().coerceAtLeast(1)
+                val maxK = (4.8 * 3.5 * w / 200.0 * mins).roundToInt().coerceAtLeast(minK)
+                CalorieRange(minK, maxK)
+            }
+            GymExerciseType.DEAD_HANG_NORMAL, GymExerciseType.DEAD_HANG_WIDE -> {
+                val mins = total / 60.0
+                val minK = (3.8 * 3.5 * w / 200.0 * mins).roundToInt().coerceAtLeast(1)
+                val maxK = (5.2 * 3.5 * w / 200.0 * mins).roundToInt().coerceAtLeast(minK)
+                CalorieRange(minK, maxK)
+            }
+            GymExerciseType.CUSTOM -> {
+                if (entry.measurementType == GymMeasurementType.DURATION_SECONDS) {
+                    val mins = total / 60.0
+                    val minK = (4.0 * 3.5 * w / 200.0 * mins).roundToInt().coerceAtLeast(1)
+                    val maxK = (6.0 * 3.5 * w / 200.0 * mins).roundToInt().coerceAtLeast(minK)
+                    CalorieRange(minK, maxK)
+                } else {
+                    val minK = (total * 0.25 * scale).roundToInt().coerceAtLeast(1)
+                    val maxK = (total * 0.45 * scale).roundToInt().coerceAtLeast(minK)
+                    CalorieRange(minK, maxK)
+                }
+            }
+        }
+    }
+
+    fun computeProfileBiometrics(
+        profile: UserProfileEntity,
+        referenceDate: LocalDate = LocalDate.now()
+    ): ProfileBiometricsSummary {
+        val dob = runCatching { LocalDate.parse(profile.dateOfBirth) }.getOrElse { referenceDate.minusYears(25) }
+        val ageYears = ChronoUnit.YEARS.between(dob, referenceDate).toInt().coerceAtLeast(0)
+        // Mifflin-St Jeor equation
+        val sexOffset = when (profile.sex) {
+            BiologicalSex.MALE -> 5.0
+            BiologicalSex.FEMALE -> -161.0
+            null -> -78.0
+        }
+        val bmr = (10.0 * profile.weightKg + 6.25 * profile.heightCm - 5.0 * ageYears + sexOffset)
+            .roundToInt()
+            .coerceAtLeast(800)
+        val tdee = (bmr * profile.activityLevel.multiplier).roundToInt()
+        val waterL = ((profile.weightKg * 0.035) * 10.0).roundToInt() / 10.0
+        val whtr = profile.waistCm?.takeIf { it > 0 && profile.heightCm > 0 }?.let { it / profile.heightCm }
+
+        // US Navy body fat formula (metric)
+        val bodyFat = runCatching {
+            val waist = profile.waistCm ?: return@runCatching null
+            val neck = profile.neckCm ?: return@runCatching null
+            if (waist <= neck || profile.heightCm <= 0) return@runCatching null
+            if (profile.sex == BiologicalSex.FEMALE) {
+                val hip = profile.hipCm ?: return@runCatching null
+                val denom = 1.29579 - 0.35004 * log10(waist + hip - neck) + 0.22100 * log10(profile.heightCm)
+                (495.0 / denom - 450.0).coerceIn(5.0, 60.0)
+            } else {
+                val denom = 1.0324 - 0.19077 * log10(waist - neck) + 0.15456 * log10(profile.heightCm)
+                (495.0 / denom - 450.0).coerceIn(3.0, 55.0)
+            }
+        }.getOrNull()
+
+        val delta = profile.targetWeightKg?.let { it - profile.weightKg }
+
+        return ProfileBiometricsSummary(
+            ageYears = ageYears,
+            bmrKcal = bmr,
+            tdeeKcal = tdee,
+            dailyWaterLiters = waterL,
+            waistToHeightRatio = whtr,
+            bodyFatPercent = bodyFat,
+            targetWeightDeltaKg = delta
+        )
+    }
+
+    fun computeTotalDailyExpenditureRange(
+        profile: UserProfileEntity,
+        activeWorkoutCalories: CalorieRange
+    ): CalorieRange {
+        val bio = computeProfileBiometrics(profile)
+        // Baseline daily living (BMR + sedentary-to-light NEAT) + accurate active workout burn
+        val baseMin = (bio.bmrKcal * 1.15).roundToInt()
+        val baseMax = (bio.bmrKcal * 1.32).roundToInt()
+        return CalorieRange(
+            minKcal = baseMin + activeWorkoutCalories.minKcal,
+            maxKcal = baseMax + activeWorkoutCalories.maxKcal
+        )
+    }
+
+    fun computeDayTotals(raw: WorkoutEntity, weightKg: Double = 70.0): DayTotals {
         val w = migrateLegacyWorkout(raw)
         var cycKm = 0.0
         var walkM = 0.0
@@ -108,6 +337,8 @@ object FitnessCalculations {
         var jogMin = 0.0
         var runM = 0.0
         var runMin = 0.0
+        var outMinKcal = 0
+        var outMaxKcal = 0
 
         for (act in w.outdoorActivities) {
             val dKm = act.totalDistanceKm()
@@ -128,6 +359,9 @@ object FitnessCalculations {
                     runMin += tMin
                 }
             }
+            val cal = estimateOutdoorEntryCalories(act, weightKg)
+            outMinKcal += cal.minKcal
+            outMaxKcal += cal.maxKcal
         }
 
         val walkKm = walkM / 1000.0
@@ -145,6 +379,8 @@ object FitnessCalculations {
         var customReps = 0
         var customSec = 0
         var totalSets = 0
+        var gymMinKcal = 0
+        var gymMaxKcal = 0
 
         for (ex in w.gymExercises) {
             val sumVal = ex.sets.sum()
@@ -169,6 +405,9 @@ object FitnessCalculations {
                     else customSec += sumVal
                 }
             }
+            val cal = estimateGymEntryCalories(ex, weightKg)
+            gymMinKcal += cal.minKcal
+            gymMaxKcal += cal.maxKcal
         }
 
         return DayTotals(
@@ -199,7 +438,10 @@ object FitnessCalculations {
             wideHangSets = wideSets,
             wideHangSeconds = wideSec,
             totalGymReps = incReps + kneeReps + customReps,
-            totalGymHoldSeconds = plankSec + normSec + wideSec + customSec
+            totalGymHoldSeconds = plankSec + normSec + wideSec + customSec,
+            outdoorCalories = CalorieRange(outMinKcal, outMaxKcal),
+            gymCalories = CalorieRange(gymMinKcal, gymMaxKcal),
+            totalCalories = CalorieRange(outMinKcal + gymMinKcal, outMaxKcal + gymMaxKcal)
         )
     }
 
@@ -279,7 +521,8 @@ object FitnessCalculations {
     fun computeReport(
         allWorkouts: List<WorkoutEntity>,
         startDate: String,
-        endDate: String
+        endDate: String,
+        weightKg: Double = 70.0
     ): ReportSummary {
         val start = LocalDate.parse(startDate)
         val end = LocalDate.parse(endDate)
@@ -290,7 +533,7 @@ object FitnessCalculations {
         val recorded = filtered.size
         val div = if (recorded > 0) recorded.toDouble() else 1.0
 
-        val totals = filtered.map { computeDayTotals(it) }
+        val totals = filtered.map { computeDayTotals(it, weightKg) }
         val sumCyc = totals.sumOf { it.cyclingKm }
         val sumWalkM = totals.sumOf { it.walkingDistanceM }
         val sumWalkMin = totals.sumOf { it.walkingTimeMin }
@@ -300,6 +543,8 @@ object FitnessCalculations {
         val sumRunMin = totals.sumOf { it.runningTimeMin }
         val sumInc = totals.sumOf { it.inclinedReps }
         val sumKnee = totals.sumOf { it.kneeReps }
+        val sumCalMin = totals.sumOf { it.totalCalories.minKcal }
+        val sumCalMax = totals.sumOf { it.totalCalories.maxKcal }
 
         return ReportSummary(
             startDate = startDate,
@@ -333,6 +578,11 @@ object FitnessCalculations {
             totalWideHangSets = totals.sumOf { it.wideHangSets },
             totalWideHangSeconds = totals.sumOf { it.wideHangSeconds },
             totalGymSets = totals.sumOf { it.totalGymSets },
+            totalCaloriesMin = sumCalMin,
+            totalCaloriesMax = sumCalMax,
+            avgCaloriesMinPerRecordedDay = if (recorded > 0) (sumCalMin / div).roundToInt() else 0,
+            avgCaloriesMaxPerRecordedDay = if (recorded > 0) (sumCalMax / div).roundToInt() else 0,
+            bestCaloriesDayMax = totals.maxOfOrNull { it.totalCalories.maxKcal } ?: 0,
             bestCyclingKm = totals.maxOfOrNull { it.cyclingKm } ?: 0.0,
             bestWalkingDistanceM = totals.maxOfOrNull { it.walkingDistanceM } ?: 0.0,
             bestRunningDistanceM = totals.maxOfOrNull { it.runningDistanceM } ?: 0.0,

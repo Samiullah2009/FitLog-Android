@@ -1,5 +1,6 @@
 package com.pacelog.fitness
 
+import com.pacelog.fitness.data.ActivityLevel
 import com.pacelog.fitness.data.BiologicalSex
 import com.pacelog.fitness.data.DistanceUnit
 import com.pacelog.fitness.data.DurationUnit
@@ -8,13 +9,17 @@ import com.pacelog.fitness.data.GymExerciseType
 import com.pacelog.fitness.data.GymMeasurementType
 import com.pacelog.fitness.data.OutdoorActivityEntry
 import com.pacelog.fitness.data.OutdoorActivityType
+import com.pacelog.fitness.data.UserProfileEntity
 import com.pacelog.fitness.data.WalkingInterval
 import com.pacelog.fitness.data.WorkoutEntity
 import com.pacelog.fitness.data.migrateLegacyWorkout
+import com.pacelog.fitness.domain.AccountSecurity
 import com.pacelog.fitness.domain.BmiCalculator
+import com.pacelog.fitness.domain.BmiStandard
 import com.pacelog.fitness.domain.FitnessCalculations
 import com.pacelog.fitness.domain.ScheduleData
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -45,6 +50,64 @@ class FitnessCalculationsTest {
         )
         assertTrue(result.isUnder18)
         assertTrue(result.percentile != null && result.percentile > 0.0)
+    }
+
+    @Test
+    fun internationalBmi_whoGlobalAndAsianCutoffsWork() {
+        val global = BmiCalculator.calculateInternational(26, 73.0, 175.0, BiologicalSex.MALE, BmiStandard.WHO_GLOBAL)
+        val asian = BmiCalculator.calculateInternational(26, 73.0, 175.0, BiologicalSex.MALE, BmiStandard.WHO_ASIAN)
+        assertEquals(23.84, global.bmi, 0.05)
+        assertEquals("Normal Range (Healthy)", global.category)
+        assertEquals("Overweight (At Risk)", asian.category)
+        assertTrue(global.healthyWeightMaxKg > asian.healthyWeightMaxKg)
+        assertEquals(70.0, BmiCalculator.lbsToKg(154.32358), 0.1)
+        assertEquals(177.8, BmiCalculator.feetInchesToCm(5.0, 10.0), 0.1)
+    }
+
+    @Test
+    fun accountSecurity_hashesAndVerifiesPasswordsWithSalt() {
+        val hash1 = AccountSecurity.hashPassword("StrideSecret99")
+        val hash2 = AccountSecurity.hashPassword("StrideSecret99")
+        assertTrue(hash1 != hash2) // Unique per-hash random salt
+        assertTrue(AccountSecurity.verifyPassword("StrideSecret99", hash1))
+        assertFalse(AccountSecurity.verifyPassword("WrongPassword", hash1))
+    }
+
+    @Test
+    fun caloriesAndBiometrics_computeAccurately() {
+        val workout = WorkoutEntity(
+            id = "cal-test",
+            dayNumber = 1,
+            date = "2026-12-06",
+            outdoorActivities = listOf(
+                OutdoorActivityEntry("o1", OutdoorActivityType.RUNNING, distanceMeters = 1600.0, distanceUnit = DistanceUnit.M, durationMinutes = 7.8, durationUnit = DurationUnit.MIN)
+            ),
+            gymExercises = listOf(
+                GymExerciseEntry("g1", GymExerciseType.INCLINED_PUSHUPS, "Inclined Push-ups", GymMeasurementType.REPS, listOf(15, 15))
+            ),
+            createdAt = "2026-12-06T08:00:00Z",
+            updatedAt = "2026-12-06T08:00:00Z"
+        )
+        val totals = FitnessCalculations.computeDayTotals(workout, weightKg = 70.0)
+        assertTrue(totals.outdoorCalories.minKcal > 80)
+        assertTrue(totals.outdoorCalories.maxKcal >= totals.outdoorCalories.minKcal)
+        assertTrue(totals.gymCalories.minKcal > 0)
+        assertEquals(totals.outdoorCalories.minKcal + totals.gymCalories.minKcal, totals.totalCalories.minKcal)
+
+        val profile = UserProfileEntity(
+            dateOfBirth = "1996-01-01",
+            weightKg = 70.0,
+            heightCm = 175.0,
+            sex = BiologicalSex.MALE,
+            activityLevel = ActivityLevel.MODERATE,
+            waistCm = 80.0,
+            neckCm = 38.0,
+            updatedAt = "2026-12-06T08:00:00Z"
+        )
+        val bio = FitnessCalculations.computeProfileBiometrics(profile, LocalDate.of(2026, 12, 6))
+        assertTrue(bio.bmrKcal in 1550..1750)
+        assertTrue(bio.tdeeKcal > bio.bmrKcal)
+        assertTrue(bio.bodyFatPercent != null && bio.bodyFatPercent in 10.0..20.0)
     }
 
     @Test

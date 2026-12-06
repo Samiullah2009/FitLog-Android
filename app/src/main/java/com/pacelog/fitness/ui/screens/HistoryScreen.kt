@@ -2,7 +2,6 @@ package com.pacelog.fitness.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,8 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -33,11 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.pacelog.fitness.data.UserProfileEntity
 import com.pacelog.fitness.data.WorkoutEntity
 import com.pacelog.fitness.domain.PdfReportGenerator
 import com.pacelog.fitness.domain.PdfSaveResult
 import com.pacelog.fitness.ui.WorkoutUiItem
+import com.pacelog.fitness.ui.components.GlassCard
 import com.pacelog.fitness.ui.theme.FitColors
+import com.pacelog.fitness.ui.theme.LocalGlassPalette
 import com.pacelog.fitness.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -45,11 +45,13 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun HistoryScreen(
+    profile: UserProfileEntity,
     workoutItems: List<WorkoutUiItem>,
     onOpenWorkout: (WorkoutEntity) -> Unit,
     onLogMissedDay: () -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
+    val glass = LocalGlassPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
@@ -78,7 +80,7 @@ fun HistoryScreen(
                 Column {
                     Text("Workout History", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        "${workoutItems.size} logged days",
+                        "${profile.profileName} · ${workoutItems.size} logged days",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -98,8 +100,8 @@ fun HistoryScreen(
                 val pdf = savedPdf!!
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (isDark) FitColors.EmeraldSoftDark else FitColors.EmeraldSoft,
-                    border = BorderStroke(1.dp, FitColors.EmeraldHero)
+                    color = glass.accentSoftBg,
+                    border = BorderStroke(1.dp, glass.accentColor)
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Saved: ${pdf.displayLocation}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
@@ -131,15 +133,9 @@ fun HistoryScreen(
 
         if (filtered.isEmpty()) {
             item(key = "empty", contentType = "empty") {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    elevation = CardDefaults.cardElevation(0.dp)
-                ) {
+                GlassCard {
                     Text(
-                        if (workoutItems.isEmpty()) "No workouts logged yet." else "No matching workout days.",
-                        modifier = Modifier.padding(16.dp),
+                        if (workoutItems.isEmpty()) "No workouts logged for ${profile.profileName} yet." else "No matching workout days.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -147,17 +143,13 @@ fun HistoryScreen(
             }
         } else {
             items(filtered, key = { it.workout.id }, contentType = { "history_row" }) { item ->
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    elevation = CardDefaults.cardElevation(0.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenWorkout(item.workout) }
+                GlassCard(
+                    cornerRadius = 16.dp,
+                    contentPadding = 14.dp,
+                    onClick = { onOpenWorkout(item.workout) }
                 ) {
                     Row(
-                        modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -165,17 +157,29 @@ fun HistoryScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = if (isDark) FitColors.EmeraldSoftDark else FitColors.EmeraldSoft
+                                    color = glass.accentSoftBg
                                 ) {
                                     Text(
                                         "DAY ${item.workout.dayNumber}",
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = FitColors.EmeraldHero,
+                                        color = glass.accentColor,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                                 Text(item.workout.date, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (isDark) FitColors.AmberSoftDark else FitColors.AmberSoft
+                                ) {
+                                    Text(
+                                        item.totals.totalCalories.format(),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = FitColors.AmberGym,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Surface(
@@ -208,7 +212,7 @@ fun HistoryScreen(
                             onClick = {
                                 scope.launch {
                                     savedPdf = withContext(Dispatchers.IO) {
-                                        PdfReportGenerator.saveDayPdf(context, item.workout)
+                                        PdfReportGenerator.saveDayPdf(context, item.workout, profile.weightKg, profile.profileName)
                                     }
                                 }
                             },

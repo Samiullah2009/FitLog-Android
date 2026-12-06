@@ -44,6 +44,7 @@ import com.pacelog.fitness.data.GymExerciseType
 import com.pacelog.fitness.data.GymMeasurementType
 import com.pacelog.fitness.data.OutdoorActivityEntry
 import com.pacelog.fitness.data.OutdoorActivityType
+import com.pacelog.fitness.data.UserProfileEntity
 import com.pacelog.fitness.data.WorkoutEntity
 import com.pacelog.fitness.data.migrateLegacyWorkout
 import com.pacelog.fitness.domain.FitnessCalculations
@@ -402,6 +403,7 @@ fun WorkoutLoggerScreen(
                         }
                         val record = WorkoutEntity(
                             id = migratedExisting?.id ?: UUID.randomUUID().toString(),
+                            profileId = migratedExisting?.profileId ?: UserProfileEntity.DEFAULT_PROFILE_ID,
                             dayNumber = migratedExisting?.dayNumber ?: nextDayNumber,
                             date = date,
                             outdoorActivities = cleanedOutdoor,

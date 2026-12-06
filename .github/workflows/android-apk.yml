@@ -62,22 +62,22 @@ jobs:
       - name: Prepare APK artifact
         run: |
           mkdir -p dist-apk
-          cp app/build/outputs/apk/release/*.apk dist-apk/StridePulse-v3.00.apk
-          ls -lh dist-apk/StridePulse-v3.00.apk
+          cp app/build/outputs/apk/release/*.apk dist-apk/StridePulse-v4.00.apk
+          ls -lh dist-apk/StridePulse-v4.00.apk
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: StridePulse-v3.00-APK
-          path: dist-apk/StridePulse-v3.00.apk
+          name: StridePulse-v4.00-APK
+          path: dist-apk/StridePulse-v4.00.apk
 
       - name: Publish APK Release
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v3.00.${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" dist-apk/StridePulse-v3.00.apk \
-            --title "StridePulse Android v3.00 ($TAG)" \
-            --notes "StridePulse v3.00 Release APK: New StridePulse branding & adaptive vector icon, animated launch splash, zero-battery Stopwatch with Laps & Countdown Timer, Schedule #1 (25-Day) & Schedule #2 (24-Day Under-8:00 Plan), and ultra-lightweight 1GB RAM optimization." || \
-          gh release upload "$TAG" dist-apk/StridePulse-v3.00.apk --clobber
+          TAG="v4.00.${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" dist-apk/StridePulse-v4.00.apk \
+            --title "StridePulse Android v4.00 ($TAG)" \
+            --notes "StridePulse v4.00 Release APK: Multi-Account & Multi-Profile PBKDF2 Vault, Detailed Biometrics (BMR/TDEE/US Navy BF%), International WHO Global & Asia-Pacific + CDC Youth BMI Calculator, Accurate Min-Max Calorie Burn, Fluid Glass UI, 4 OLED Dark Mode Palettes, and 1GB RAM / 1500mAh Battery Optimization." || \
+          gh release upload "$TAG" dist-apk/StridePulse-v4.00.apk --clobber
