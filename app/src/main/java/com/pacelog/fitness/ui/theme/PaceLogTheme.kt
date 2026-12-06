@@ -21,6 +21,8 @@ data class GlassPalette(
     val glassFillBottom: Color,
     val glassBorderStart: Color,
     val glassBorderEnd: Color,
+    val liquidHighlight: Color,
+    val liquidGlow: Color,
     val heroGradStart: Color,
     val heroGradEnd: Color,
     val innerWellBg: Color,
@@ -33,13 +35,15 @@ val LocalGlassPalette = staticCompositionLocalOf {
     GlassPalette(
         isDark = true,
         darkPaletteStyle = DarkPaletteStyle.OBSIDIAN_EMERALD,
-        glassFillTop = Color(0xE0162336),
-        glassFillBottom = Color(0xCC0E1724),
-        glassBorderStart = Color(0x40FFFFFF),
-        glassBorderEnd = Color(0x182EE5A8),
+        glassFillTop = Color(0xEA18283C),
+        glassFillBottom = Color(0xD80C1522),
+        glassBorderStart = Color(0x62FFFFFF),
+        glassBorderEnd = Color(0x282EE5A8),
+        liquidHighlight = Color(0x22FFFFFF),
+        liquidGlow = Color(0x2610B981),
         heroGradStart = Color(0xFF0E9F6E),
-        heroGradEnd = Color(0xFF085D43),
-        innerWellBg = Color(0xFF1A273A),
+        heroGradEnd = Color(0xFF06563D),
+        innerWellBg = Color(0xFF172537),
         accentColor = Color(0xFF2EE5A8),
         accentSoftBg = Color(0xFF102E23)
     )
@@ -87,11 +91,11 @@ private val ObsidianEmeraldScheme = darkColorScheme(
     secondary = Color(0xFF60A5FA),
     onSecondary = Color(0xFF091B34),
     tertiary = Color(0xFFFBBF24),
-    background = Color(0xFF090E17),
+    background = Color(0xFF070C14),
     onBackground = Color(0xFFF3F7FC),
-    surface = Color(0xFF131C2B),
+    surface = Color(0xFF111B29),
     onSurface = Color(0xFFF3F7FC),
-    surfaceVariant = Color(0xFF1A273A),
+    surfaceVariant = Color(0xFF182538),
     onSurfaceVariant = Color(0xFF9FB0C6),
     outline = Color(0xFF26374F),
     error = Color(0xFFF87171)
@@ -105,11 +109,11 @@ private val MidnightSapphireScheme = darkColorScheme(
     secondary = Color(0xFF818CF8),
     onSecondary = Color(0xFF101438),
     tertiary = Color(0xFF34D399),
-    background = Color(0xFF070D1B),
+    background = Color(0xFF050A16),
     onBackground = Color(0xFFF0F6FF),
-    surface = Color(0xFF101B33),
+    surface = Color(0xFF0E1830),
     onSurface = Color(0xFFF0F6FF),
-    surfaceVariant = Color(0xFF182747),
+    surfaceVariant = Color(0xFF172646),
     onSurfaceVariant = Color(0xFFA3B8D7),
     outline = Color(0xFF253B63),
     error = Color(0xFFF87171)
@@ -125,47 +129,47 @@ private val AmoledBlackScheme = darkColorScheme(
     tertiary = Color(0xFFF59E0B),
     background = Color(0xFF000000),
     onBackground = Color(0xFFF8FAFC),
-    surface = Color(0xFF0B0F14),
+    surface = Color(0xFF090D12),
     onSurface = Color(0xFFF8FAFC),
-    surfaceVariant = Color(0xFF131920),
+    surfaceVariant = Color(0xFF121820),
     onSurfaceVariant = Color(0xFF94A3B8),
     outline = Color(0xFF1F2933),
     error = Color(0xFFF87171)
 )
 
 private val NordicSlateScheme = darkColorScheme(
-    primary = Color(0xFF34D399),
-    onPrimary = Color(0xFF052016),
-    primaryContainer = Color(0xFF153129),
-    onPrimaryContainer = Color(0xFFA7F3D0),
-    secondary = Color(0xFFFB7185),
-    onSecondary = Color(0xFF2F0812),
+    primary = Color(0xFFA78BFA),
+    onPrimary = Color(0xFF1B0B3B),
+    primaryContainer = Color(0xFF241B3E),
+    onPrimaryContainer = Color(0xFFDDD6FE),
+    secondary = Color(0xFF34D399),
+    onSecondary = Color(0xFF042217),
     tertiary = Color(0xFFFBBF24),
-    background = Color(0xFF111318),
-    onBackground = Color(0xFFF4F4F6),
-    surface = Color(0xFF1B1F27),
-    onSurface = Color(0xFFF4F4F6),
-    surfaceVariant = Color(0xFF242934),
-    onSurfaceVariant = Color(0xFFA8B0C0),
-    outline = Color(0xFF323846),
+    background = Color(0xFF0D1018),
+    onBackground = Color(0xFFF4F6FB),
+    surface = Color(0xFF161B26),
+    onSurface = Color(0xFFF4F6FB),
+    surfaceVariant = Color(0xFF202736),
+    onSurfaceVariant = Color(0xFFA4B0C4),
+    outline = Color(0xFF2F374B),
     error = Color(0xFFFCA5A5)
 )
 
 private val LightPalette = lightColorScheme(
-    primary = Color(0xFF0E9F6E),
+    primary = Color(0xFF0D9D6B),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFE6F8F1),
+    primaryContainer = Color(0xFFE3F7EF),
     onPrimaryContainer = Color(0xFF065F46),
     secondary = Color(0xFF2563EB),
     onSecondary = Color(0xFFFFFFFF),
     tertiary = Color(0xFFD97706),
-    background = Color(0xFFEEF3FA),
-    onBackground = Color(0xFF0F172A),
+    background = Color(0xFFECF2F9),
+    onBackground = Color(0xFF0B1322),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFE8EFF8),
-    onSurfaceVariant = Color(0xFF516074),
-    outline = Color(0xFFD5E0EE),
+    onSurface = Color(0xFF0B1322),
+    surfaceVariant = Color(0xFFE5EEF8),
+    onSurfaceVariant = Color(0xFF516075),
+    outline = Color(0xFFD0DCEB),
     error = Color(0xFFDC2626)
 )
 
@@ -177,10 +181,10 @@ fun darkColorSchemeFor(style: DarkPaletteStyle): ColorScheme = when (style) {
 }
 
 fun darkPreviewSwatches(style: DarkPaletteStyle): List<Color> = when (style) {
-    DarkPaletteStyle.OBSIDIAN_EMERALD -> listOf(Color(0xFF090E17), Color(0xFF2EE5A8), Color(0xFF60A5FA))
-    DarkPaletteStyle.MIDNIGHT_SAPPHIRE -> listOf(Color(0xFF070D1B), Color(0xFF38BDF8), Color(0xFF818CF8))
+    DarkPaletteStyle.OBSIDIAN_EMERALD -> listOf(Color(0xFF070C14), Color(0xFF2EE5A8), Color(0xFF60A5FA))
+    DarkPaletteStyle.MIDNIGHT_SAPPHIRE -> listOf(Color(0xFF050A16), Color(0xFF38BDF8), Color(0xFF818CF8))
     DarkPaletteStyle.AMOLED_BLACK -> listOf(Color(0xFF000000), Color(0xFF10B981), Color(0xFFF59E0B))
-    DarkPaletteStyle.NORDIC_SLATE -> listOf(Color(0xFF111318), Color(0xFF34D399), Color(0xFFFB7185))
+    DarkPaletteStyle.NORDIC_SLATE -> listOf(Color(0xFF0D1018), Color(0xFFA78BFA), Color(0xFF34D399))
 }
 
 private fun glassPaletteFor(isDark: Boolean, style: DarkPaletteStyle): GlassPalette {
@@ -188,51 +192,59 @@ private fun glassPaletteFor(isDark: Boolean, style: DarkPaletteStyle): GlassPale
         return GlassPalette(
             isDark = false,
             darkPaletteStyle = style,
-            glassFillTop = Color(0xF5FFFFFF),
-            glassFillBottom = Color(0xE8F3F7FD),
+            glassFillTop = Color(0xFAFFFFFF),
+            glassFillBottom = Color(0xECF1F6FD),
             glassBorderStart = Color(0xFFFFFFFF),
-            glassBorderEnd = Color(0xFFBBD0E8),
-            heroGradStart = Color(0xFF0E9F6E),
-            heroGradEnd = Color(0xFF096E4C),
-            innerWellBg = Color(0xFFEBF2FA),
-            accentColor = Color(0xFF0E9F6E),
-            accentSoftBg = Color(0xFFE6F8F1)
+            glassBorderEnd = Color(0xFFB5CBE4),
+            liquidHighlight = Color(0x66FFFFFF),
+            liquidGlow = Color(0x1E0D9D6B),
+            heroGradStart = Color(0xFF0D9D6B),
+            heroGradEnd = Color(0xFF076D4A),
+            innerWellBg = Color(0xFFEAF1FA),
+            accentColor = Color(0xFF0D9D6B),
+            accentSoftBg = Color(0xFFE3F7EF)
         )
     }
     return when (style) {
         DarkPaletteStyle.OBSIDIAN_EMERALD -> GlassPalette(
             isDark = true,
             darkPaletteStyle = style,
-            glassFillTop = Color(0xE6182436),
-            glassFillBottom = Color(0xD90E1624),
-            glassBorderStart = Color(0x45FFFFFF),
-            glassBorderEnd = Color(0x202EE5A8),
-            heroGradStart = Color(0xFF0E9F6E),
-            heroGradEnd = Color(0xFF075940),
-            innerWellBg = Color(0xFF192638),
+            glassFillTop = Color(0xEC1A293D),
+            glassFillBottom = Color(0xDE0D1624),
+            glassBorderStart = Color(0x5EFFFFFF),
+            glassBorderEnd = Color(0x2A2EE5A8),
+            liquidHighlight = Color(0x20FFFFFF),
+            liquidGlow = Color(0x2810B981),
+            heroGradStart = Color(0xFF10B981),
+            heroGradEnd = Color(0xFF06563D),
+            innerWellBg = Color(0xFF172537),
             accentColor = Color(0xFF2EE5A8),
             accentSoftBg = Color(0xFF102E23)
         )
         DarkPaletteStyle.MIDNIGHT_SAPPHIRE -> GlassPalette(
             isDark = true,
             darkPaletteStyle = style,
-            glassFillTop = Color(0xE6142342),
-            glassFillBottom = Color(0xD90B1429),
-            glassBorderStart = Color(0x4893C5FD),
-            glassBorderEnd = Color(0x2238BDF8),
-            heroGradStart = Color(0xFF0284C7),
+            glassFillTop = Color(0xEC162849),
+            glassFillBottom = Color(0xDE0B152C),
+            glassBorderStart = Color(0x6093C5FD),
+            glassBorderEnd = Color(0x2E38BDF8),
+            liquidHighlight = Color(0x2493C5FD),
+            liquidGlow = Color(0x2A38BDF8),
+            heroGradStart = Color(0xFF0EA5E9),
             heroGradEnd = Color(0xFF1E3A8A),
-            innerWellBg = Color(0xFF172748),
+            innerWellBg = Color(0xFF162749),
             accentColor = Color(0xFF38BDF8),
             accentSoftBg = Color(0xFF0C2638)
         )
         DarkPaletteStyle.AMOLED_BLACK -> GlassPalette(
             isDark = true,
             darkPaletteStyle = style,
-            glassFillTop = Color(0xF00E131A),
-            glassFillBottom = Color(0xEC06080B),
-            glassBorderStart = Color(0x36FFFFFF),
-            glassBorderEnd = Color(0x1C10B981),
+            glassFillTop = Color(0xF4121821),
+            glassFillBottom = Color(0xF006080B),
+            glassBorderStart = Color(0x4CFFFFFF),
+            glassBorderEnd = Color(0x2810B981),
+            liquidHighlight = Color(0x18FFFFFF),
+            liquidGlow = Color(0x2210B981),
             heroGradStart = Color(0xFF059669),
             heroGradEnd = Color(0xFF064E3B),
             innerWellBg = Color(0xFF121820),
@@ -242,15 +254,17 @@ private fun glassPaletteFor(isDark: Boolean, style: DarkPaletteStyle): GlassPale
         DarkPaletteStyle.NORDIC_SLATE -> GlassPalette(
             isDark = true,
             darkPaletteStyle = style,
-            glassFillTop = Color(0xE6222631),
-            glassFillBottom = Color(0xD9161920),
-            glassBorderStart = Color(0x40FFFFFF),
-            glassBorderEnd = Color(0x22FB7185),
-            heroGradStart = Color(0xFF0D9488),
-            heroGradEnd = Color(0xFF134E4A),
-            innerWellBg = Color(0xFF242934),
-            accentColor = Color(0xFF34D399),
-            accentSoftBg = Color(0xFF153129)
+            glassFillTop = Color(0xEC22293B),
+            glassFillBottom = Color(0xDE151A26),
+            glassBorderStart = Color(0x5CFFFFFF),
+            glassBorderEnd = Color(0x2EA78BFA),
+            liquidHighlight = Color(0x22C4B5FD),
+            liquidGlow = Color(0x28A78BFA),
+            heroGradStart = Color(0xFF8B5CF6),
+            heroGradEnd = Color(0xFF4C1D95),
+            innerWellBg = Color(0xFF202736),
+            accentColor = Color(0xFFA78BFA),
+            accentSoftBg = Color(0xFF241B3E)
         )
     }
 }

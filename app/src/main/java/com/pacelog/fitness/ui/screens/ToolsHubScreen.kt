@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -37,14 +39,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.pacelog.fitness.data.ActivityLevel
 import com.pacelog.fitness.data.BiologicalSex
 import com.pacelog.fitness.data.UserProfileEntity
+import com.pacelog.fitness.domain.AlarmSoundId
 import com.pacelog.fitness.domain.CalorieGoalMode
+import com.pacelog.fitness.domain.ClockThemeStyle
 import com.pacelog.fitness.domain.FitnessTools
+import com.pacelog.fitness.ui.ClockSettingsState
 import com.pacelog.fitness.ui.StopwatchState
 import com.pacelog.fitness.ui.TimerState
 import com.pacelog.fitness.ui.components.GlassCard
@@ -57,9 +63,12 @@ import kotlin.math.abs
 enum class FitnessToolTab(val label: String) {
     PACE("Pace & Splits"),
     TIMER("Stopwatch"),
+    HIIT("HIIT Builder"),
     BMI("BMI Calc"),
     MACROS("Calories & Macros"),
-    ZONES("HR & 1RM")
+    ZONES("HR & 1RM"),
+    VO2("VO2 Max"),
+    HYDRATION("Body & Sweat")
 }
 
 @Composable
@@ -68,6 +77,7 @@ fun ToolsHubScreen(
     initialTool: FitnessToolTab = FitnessToolTab.PACE,
     stopwatch: StopwatchState,
     timer: TimerState,
+    clockSettings: ClockSettingsState,
     onToggleStopwatch: () -> Unit,
     onLapStopwatch: () -> Unit,
     onResetStopwatch: () -> Unit,
@@ -76,7 +86,12 @@ fun ToolsHubScreen(
     onToggleTimer: () -> Unit,
     onMarkTimerFinished: () -> Unit,
     onDismissTimerAlert: () -> Unit,
-    onResetTimer: () -> Unit
+    onResetTimer: () -> Unit,
+    onSetClockTheme: (ClockThemeStyle) -> Unit,
+    onSetSfxEnabled: (Boolean) -> Unit,
+    onSetCountdownBeep: (Boolean) -> Unit,
+    onSetAlarmSound: (AlarmSoundId, Boolean) -> Unit,
+    onStopAlarmAudio: () -> Unit
 ) {
     val glass = LocalGlassPalette.current
     var activeTool by remember(initialTool) { mutableStateOf(initialTool) }
@@ -96,12 +111,12 @@ fun ToolsHubScreen(
         ) {
             Column {
                 Text(
-                    "Athlete Tools",
+                    "Athlete Tools Hub",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    "Offline training utilities · 0 background battery drain",
+                    "8 offline utilities · 0 background battery drain",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -155,6 +170,7 @@ fun ToolsHubScreen(
                     embedded = true,
                     stopwatch = stopwatch,
                     timer = timer,
+                    clockSettings = clockSettings,
                     onToggleStopwatch = onToggleStopwatch,
                     onLapStopwatch = onLapStopwatch,
                     onResetStopwatch = onResetStopwatch,
@@ -163,7 +179,19 @@ fun ToolsHubScreen(
                     onToggleTimer = onToggleTimer,
                     onMarkTimerFinished = onMarkTimerFinished,
                     onDismissTimerAlert = onDismissTimerAlert,
-                    onResetTimer = onResetTimer
+                    onResetTimer = onResetTimer,
+                    onSetClockTheme = onSetClockTheme,
+                    onSetSfxEnabled = onSetSfxEnabled,
+                    onSetCountdownBeep = onSetCountdownBeep,
+                    onSetAlarmSound = onSetAlarmSound,
+                    onStopAlarmAudio = onStopAlarmAudio
+                )
+                FitnessToolTab.HIIT -> HiitBuilderContent(
+                    profile = profile,
+                    onLoadToTimer = { durationMs ->
+                        onSelectTimerPreset(durationMs)
+                        activeTool = FitnessToolTab.TIMER
+                    }
                 )
                 FitnessToolTab.BMI -> BmiCalculatorContent(
                     embedded = true,
@@ -171,6 +199,8 @@ fun ToolsHubScreen(
                 )
                 FitnessToolTab.MACROS -> MacroPlannerContent(profile = profile)
                 FitnessToolTab.ZONES -> HeartRateAnd1RmContent(profile = profile)
+                FitnessToolTab.VO2 -> Vo2MaxContent(profile = profile)
+                FitnessToolTab.HYDRATION -> BodyHydrationContent(profile = profile)
             }
         }
     }
@@ -314,6 +344,153 @@ private fun PaceCalculatorContent() {
                         Text(pred.label, style = MaterialTheme.typography.bodySmall)
                         Text(FitnessTools.formatMmSs(pred.predictedSeconds), style = MaterialTheme.typography.bodySmall, color = glass.accentColor, fontWeight = FontWeight.Bold)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HiitBuilderContent(
+    profile: UserProfileEntity,
+    onLoadToTimer: (Long) -> Unit
+) {
+    val glass = LocalGlassPalette.current
+    var warmupStr by remember { mutableStateOf("180") }
+    var workStr by remember { mutableStateOf("40") }
+    var restStr by remember { mutableStateOf("20") }
+    var roundsStr by remember { mutableStateOf("8") }
+    var cooldownStr by remember { mutableStateOf("120") }
+
+    val plan = remember(warmupStr, workStr, restStr, roundsStr, cooldownStr, profile.weightKg) {
+        FitnessTools.computeHiitPlan(
+            warmupSec = warmupStr.toIntOrNull() ?: 180,
+            workSec = workStr.toIntOrNull() ?: 40,
+            restSec = restStr.toIntOrNull() ?: 20,
+            rounds = roundsStr.toIntOrNull() ?: 8,
+            cooldownSec = cooldownStr.toIntOrNull() ?: 120,
+            weightKg = profile.weightKg
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(key = "hiit_summary") {
+            GlassCard(accentBorder = glass.accentColor) {
+                Text("HIIT & Track Interval Builder", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "Tabata (20/10 × 8)" to listOf("120", "20", "10", "8", "120"),
+                        "400m Repeats (1:55/1:30 × 6)" to listOf("300", "115", "90", "6", "180"),
+                        "EMOM Core (45/15 × 10)" to listOf("120", "45", "15", "10", "120"),
+                        "Plank Hold Ladder" to listOf("60", "60", "30", "4", "60")
+                    ).forEach { (lbl, vals) ->
+                        OutlinedButton(
+                            onClick = {
+                                warmupStr = vals[0]
+                                workStr = vals[1]
+                                restStr = vals[2]
+                                roundsStr = vals[3]
+                                cooldownStr = vals[4]
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(lbl, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Total Session", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(FitnessTools.formatMmSs(plan.totalSeconds.toDouble()), style = MaterialTheme.typography.headlineSmall, color = glass.accentColor, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Work / Rest", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${FitnessTools.formatMmSs(plan.workSecondsTotal.toDouble())} / ${FitnessTools.formatMmSs(plan.restSecondsTotal.toDouble())}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Text(
+                    "Est. Burn Range (${profile.weightKg.toInt()} kg): ${plan.estimatedKcalMin}–${plan.estimatedKcalMax} kcal",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FitColors.AmberGym,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { onLoadToTimer((workStr.toLongOrNull() ?: 40L) * 1000L) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Load 1 Work Set", maxLines = 1, softWrap = false)
+                    }
+                    Button(
+                        onClick = { onLoadToTimer(plan.totalSeconds * 1000L) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = FitColors.EmeraldHero, contentColor = Color.White),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Load Total Timer", maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        item(key = "hiit_fields") {
+            GlassCard {
+                Text("Custom Interval Parameters", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = warmupStr,
+                        onValueChange = { warmupStr = it.filter { c -> c.isDigit() } },
+                        label = { Text("Warm-up (s)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = cooldownStr,
+                        onValueChange = { cooldownStr = it.filter { c -> c.isDigit() } },
+                        label = { Text("Cooldown (s)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = workStr,
+                        onValueChange = { workStr = it.filter { c -> c.isDigit() } },
+                        label = { Text("Work (s)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = restStr,
+                        onValueChange = { restStr = it.filter { c -> c.isDigit() } },
+                        label = { Text("Rest (s)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = roundsStr,
+                        onValueChange = { roundsStr = it.filter { c -> c.isDigit() } },
+                        label = { Text("Rounds") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -592,6 +769,232 @@ private fun HeartRateAnd1RmContent(profile: UserProfileEntity) {
                         Text("${"%.1f".format(row.weightKg)} kg", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Vo2MaxContent(profile: UserProfileEntity) {
+    val glass = LocalGlassPalette.current
+    val profileAge = remember(profile.dateOfBirth) {
+        runCatching {
+            ChronoUnit.YEARS.between(LocalDate.parse(profile.dateOfBirth), LocalDate.now()).toInt()
+        }.getOrDefault(24).coerceIn(12, 90)
+    }
+    var distStr by remember { mutableStateOf("1600") }
+    var minsStr by remember { mutableStateOf("7") }
+    var secsStr by remember { mutableStateOf("45") }
+
+    val result = remember(distStr, minsStr, secsStr, profileAge, profile.sex) {
+        val d = distStr.toDoubleOrNull() ?: 1600.0
+        val totalSec = ((minsStr.toDoubleOrNull() ?: 7.0) * 60.0 + (secsStr.toDoubleOrNull() ?: 45.0)).coerceAtLeast(90.0)
+        FitnessTools.estimateVo2Max(d, totalSec, profileAge, profile.sex ?: BiologicalSex.MALE)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(key = "vo2_inputs") {
+            GlassCard {
+                Text("VO2 Max & Aerobic Readiness", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("1.6km · 7:45" to Triple("1600", "7", "45"), "1.6km · 6:50" to Triple("1600", "6", "50"), "5km · 24:00" to Triple("5000", "24", "00")).forEach { (lbl, t) ->
+                        OutlinedButton(
+                            onClick = { distStr = t.first; minsStr = t.second; secsStr = t.third },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(lbl, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = distStr,
+                    onValueChange = { distStr = it.replace(',', '.') },
+                    label = { Text("Run Distance (meters)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = minsStr,
+                        onValueChange = { minsStr = it.filter { c -> c.isDigit() } },
+                        label = { Text("Minutes") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = secsStr,
+                        onValueChange = { secsStr = it.filter { c -> c.isDigit() } },
+                        label = { Text("Seconds") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        item(key = "vo2_results") {
+            GlassCard(accentBorder = glass.accentColor) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("Estimated VO2 Max", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${"%.1f".format(result.vo2Max)} mL/kg/min", style = MaterialTheme.typography.headlineSmall, color = glass.accentColor, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(result.category, style = MaterialTheme.typography.titleMedium, color = FitColors.EmeraldHero, fontWeight = FontWeight.Bold)
+                        Text("Fitness Age: ${result.fitnessAgeYears} yrs", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                Text("Prescribed Training Paces", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Easy Aerobic Pace", style = MaterialTheme.typography.bodySmall)
+                    Text("${FitnessTools.formatMmSs(result.easyPaceSecKm.toDouble())} /km", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Lactate Tempo Pace", style = MaterialTheme.typography.bodySmall)
+                    Text("${FitnessTools.formatMmSs(result.tempoPaceSecKm.toDouble())} /km", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("VO2 Interval Pace", style = MaterialTheme.typography.bodySmall)
+                    Text("${FitnessTools.formatMmSs(result.intervalPaceSecKm.toDouble())} /km", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Projected 1.6 km Time", style = MaterialTheme.typography.bodySmall)
+                    Text(FitnessTools.formatMmSs(result.predicted1600mSec.toDouble()), style = MaterialTheme.typography.bodySmall, color = FitColors.BlueOutdoor, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BodyHydrationContent(profile: UserProfileEntity) {
+    val glass = LocalGlassPalette.current
+    var waistStr by remember(profile.id) { mutableStateOf((profile.waistCm ?: 80.0).toString()) }
+    var neckStr by remember(profile.id) { mutableStateOf((profile.neckCm ?: 37.0).toString()) }
+    var hipStr by remember(profile.id) { mutableStateOf((profile.hipCm ?: 92.0).toString()) }
+    var minsStr by remember { mutableStateOf("45") }
+    var climate by remember { mutableStateOf(FitnessTools.ClimateMode.MODERATE) }
+
+    val result = remember(profile, waistStr, neckStr, hipStr, minsStr, climate) {
+        FitnessTools.computeBodyAndHydration(
+            weightKg = profile.weightKg,
+            heightCm = profile.heightCm,
+            sex = profile.sex ?: BiologicalSex.MALE,
+            waistCm = waistStr.toDoubleOrNull() ?: 80.0,
+            neckCm = neckStr.toDoubleOrNull() ?: 37.0,
+            hipCm = hipStr.toDoubleOrNull() ?: 92.0,
+            sessionMinutes = minsStr.toIntOrNull() ?: 45,
+            climate = climate
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(key = "hydration_inputs") {
+            GlassCard {
+                Text("Body Fat % & Sweat Hydration", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = waistStr,
+                        onValueChange = { waistStr = it.replace(',', '.') },
+                        label = { Text("Waist (cm)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = neckStr,
+                        onValueChange = { neckStr = it.replace(',', '.') },
+                        label = { Text("Neck (cm)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (profile.sex == BiologicalSex.FEMALE) {
+                        OutlinedTextField(
+                            value = hipStr,
+                            onValueChange = { hipStr = it.replace(',', '.') },
+                            label = { Text("Hip (cm)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = minsStr,
+                    onValueChange = { minsStr = it.filter { c -> c.isDigit() } },
+                    label = { Text("Session Duration (minutes)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    FitnessTools.ClimateMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = climate == mode,
+                            onClick = { climate = mode },
+                            label = { Text(mode.label, maxLines = 1, softWrap = false) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "hydration_results") {
+            GlassCard(accentBorder = glass.accentColor) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("US Navy Body Fat", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            result.navyBodyFatPct?.let { "${"%.1f".format(it)}%" } ?: "Check tape",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = glass.accentColor,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Lean / Fat Mass", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            if (result.leanMassKg != null && result.fatMassKg != null) "${"%.1f".format(result.leanMassKg)} / ${"%.1f".format(result.fatMassKg)} kg" else "—",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Sweat Loss", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${"%.2f".format(result.sweatLossLiters)} L", style = MaterialTheme.typography.titleLarge, color = FitColors.BlueOutdoor, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Replenish Target", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${"%.2f".format(result.recommendedIntakeLiters)} L", style = MaterialTheme.typography.titleLarge, color = FitColors.EmeraldHero, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Sodium", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${result.sodiumMg} mg", style = MaterialTheme.typography.titleLarge, color = FitColors.AmberGym, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                Text(
+                    "WHO Healthy Weight Band (${profile.heightCm.toInt()} cm): ${"%.1f".format(result.idealWeightMinKg)} – ${"%.1f".format(result.idealWeightMaxKg)} kg",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

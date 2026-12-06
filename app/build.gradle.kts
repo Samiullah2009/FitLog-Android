@@ -14,8 +14,8 @@ android {
         applicationId = "com.pacelog.fitness"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "4.10"
+        versionCode = 7
+        versionName = "5.00"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

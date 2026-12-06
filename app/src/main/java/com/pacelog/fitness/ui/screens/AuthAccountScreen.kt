@@ -7,7 +7,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,7 +44,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -114,30 +121,44 @@ fun AuthAccountScreen(
         item(key = "auth_hero") {
             GlassHeroCard {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color(0x28FFFFFF),
-                        modifier = Modifier.size(46.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0x2EFFFFFF))
+                            .border(1.2.dp, Color(0x66FFFFFF), RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = FitLogIcons.Lock,
-                            contentDescription = "Account security",
-                            tint = Color.White,
-                            modifier = Modifier.padding(11.dp)
-                        )
+                        Canvas(modifier = Modifier.size(30.dp)) {
+                            val w = size.width
+                            val h = size.height
+                            val pulse = Path().apply {
+                                moveTo(w * 0.08f, h * 0.56f)
+                                lineTo(w * 0.30f, h * 0.56f)
+                                lineTo(w * 0.44f, h * 0.18f)
+                                lineTo(w * 0.58f, h * 0.84f)
+                                lineTo(w * 0.72f, h * 0.44f)
+                                lineTo(w * 0.92f, h * 0.44f)
+                            }
+                            drawPath(
+                                path = pulse,
+                                color = Color.White,
+                                style = Stroke(width = 4.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
+                        }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            "StridePulse",
-                            style = MaterialTheme.typography.titleLarge,
+                            "StridePulse Vault",
+                            style = MaterialTheme.typography.headlineSmall,
                             color = Color.White,
-                            fontWeight = FontWeight.ExtraBold
+                            fontWeight = FontWeight.Black
                         )
                         Text(
-                            "Offline PBKDF2-SHA256 encrypted accounts & multi-profile vault",
+                            "Multi-profile fitness vault · PBKDF2-SHA256 encrypted locally",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFE6FFFA)
                         )
@@ -215,9 +236,16 @@ fun AuthAccountScreen(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(38.dp)
+                                                .size(40.dp)
                                                 .clip(CircleShape)
-                                                .background(if (isSelected) glass.accentColor else glass.innerWellBg),
+                                                .background(
+                                                    if (isSelected) {
+                                                        Brush.linearGradient(listOf(glass.accentColor, FitColors.BlueOutdoor))
+                                                    } else {
+                                                        Brush.linearGradient(listOf(glass.innerWellBg, glass.innerWellBg))
+                                                    }
+                                                )
+                                                .border(1.dp, if (isSelected) Color(0x66FFFFFF) else MaterialTheme.colorScheme.outline, CircleShape),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
@@ -245,7 +273,7 @@ fun AuthAccountScreen(
                             }
                         }
 
-                        GlassCard {
+                        GlassCard(accentBorder = glass.accentColor.copy(alpha = 0.45f)) {
                             Text("Sign In", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             OutlinedTextField(
                                 value = username,
@@ -293,20 +321,20 @@ fun AuthAccountScreen(
                                     containerColor = FitColors.EmeraldHero,
                                     contentColor = Color.White
                                 ),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
                             ) {
                                 Text("Unlock Account", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                         }
                     } else {
-                        GlassCard {
+                        GlassCard(accentBorder = glass.accentColor.copy(alpha = 0.45f)) {
                             Text(
-                                if (existingAccounts.isEmpty()) "Create Your StridePulse Account" else "New Local Account",
+                                if (existingAccounts.isEmpty()) "Create Your StridePulse Account" else "Create Local Account",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                "Each account isolates your profiles, workouts, schedules, and personal goals offline on this phone.",
+                                "Each account keeps its own profiles, workouts, schedules, and personal records completely private on your phone.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -350,14 +378,14 @@ fun AuthAccountScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(5.dp)
+                                        .height(6.dp)
                                         .clip(RoundedCornerShape(3.dp))
                                         .background(glass.innerWellBg)
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth(animatedStrength)
-                                            .height(5.dp)
+                                            .height(6.dp)
                                             .clip(RoundedCornerShape(3.dp))
                                             .background(strengthColor)
                                     )
@@ -422,7 +450,7 @@ fun AuthAccountScreen(
                                     containerColor = FitColors.EmeraldHero,
                                     contentColor = Color.White
                                 ),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
                             ) {
                                 Text("Create Account & Continue", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }

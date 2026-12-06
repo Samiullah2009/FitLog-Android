@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -62,12 +63,15 @@ import com.pacelog.fitness.data.DarkPaletteStyle
 import com.pacelog.fitness.data.FitnessGoal
 import com.pacelog.fitness.data.ThemeMode
 import com.pacelog.fitness.data.UserProfileEntity
+import com.pacelog.fitness.domain.AlarmSoundId
 import com.pacelog.fitness.domain.BackupExport
 import com.pacelog.fitness.domain.BackupPayload
 import com.pacelog.fitness.domain.BmiCalculator
+import com.pacelog.fitness.domain.ClockThemeStyle
 import com.pacelog.fitness.domain.FitnessCalculations
 import com.pacelog.fitness.domain.FitnessTools
 import com.pacelog.fitness.domain.PdfReportGenerator
+import com.pacelog.fitness.ui.ClockSettingsState
 import com.pacelog.fitness.ui.components.FitLogIcons
 import com.pacelog.fitness.ui.components.GlassCard
 import com.pacelog.fitness.ui.components.GlassHeroCard
@@ -77,8 +81,8 @@ import com.pacelog.fitness.ui.theme.darkPreviewSwatches
 
 private enum class ProfileSectionTab(val label: String) {
     BIOMETRICS("Biometrics"),
-    ACCOUNTS("Accounts"),
-    APPEARANCE("Themes & Data")
+    ACCOUNT("Account"),
+    SETTINGS("Settings")
 }
 
 private fun profileInitials(name: String): String {
@@ -95,6 +99,7 @@ fun ProfileSettingsScreen(
     account: AccountEntity?,
     profiles: List<UserProfileEntity>,
     profile: UserProfileEntity,
+    clockSettings: ClockSettingsState,
     onSwitchProfile: (String) -> Unit,
     onCreateProfile: (
         name: String,
@@ -112,6 +117,10 @@ fun ProfileSettingsScreen(
     onSaveDetailedProfile: (UserProfileEntity) -> Unit,
     onSetTheme: (ThemeMode) -> Unit,
     onSetDarkPalette: (DarkPaletteStyle) -> Unit,
+    onSetClockTheme: (ClockThemeStyle) -> Unit,
+    onSetSfxEnabled: (Boolean) -> Unit,
+    onSetCountdownBeep: (Boolean) -> Unit,
+    onSetAlarmSound: (AlarmSoundId, Boolean) -> Unit,
     onOpenBmiCalculator: () -> Unit,
     onExportJson: () -> String,
     onExportCsv: () -> String,
@@ -232,43 +241,34 @@ fun ProfileSettingsScreen(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Compact Account Header
-        GlassHeroCard(cornerRadius = 18.dp) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        account?.displayName ?: "Primary Account",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Color.White,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        "${profile.profileName} · @${account?.username ?: "athlete"} · ${profiles.size} profile(s)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFE6FFFA)
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color.White,
-                    modifier = Modifier.clickable(onClick = onLockOrSwitchAccount)
-                ) {
-                    Text(
-                        "Switch / Lock",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = FitColors.EmeraldInk,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+        // Strict Top Header + Clean 3-Section Switcher (Biometrics / Account / Settings)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    when (activeSection) {
+                        ProfileSectionTab.BIOMETRICS -> "Personal Biometrics"
+                        ProfileSectionTab.ACCOUNT -> "Account & Profiles"
+                        ProfileSectionTab.SETTINGS -> "App Settings & Data"
+                    },
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    when (activeSection) {
+                        ProfileSectionTab.BIOMETRICS -> "${profile.profileName} · Body & Metabolic Metrics"
+                        ProfileSectionTab.ACCOUNT -> "@${account?.username ?: "athlete"} · ${profiles.size} profile(s)"
+                        ProfileSectionTab.SETTINGS -> "Themes, Stopwatch Audio, Alarms & Storage"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
-        // Clean 3-Tab Segmented Switcher
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -306,7 +306,7 @@ fun ProfileSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         item(key = "biometric_summary") {
-                            GlassCard {
+                            GlassCard(accentBorder = glass.accentColor) {
                                 Text("Metabolic Overview · ${profile.profileName}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Column(modifier = Modifier.weight(1f)) {
@@ -489,12 +489,12 @@ fun ProfileSettingsScreen(
                                                 heightCm = h
                                             )
                                         )
-                                        status = "Detailed profile saved."
+                                        status = "Biometrics saved."
                                     },
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = FitColors.EmeraldHero, contentColor = Color.White),
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                ) { Text("Save Profile Changes", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
+                                ) { Text("Save Biometrics", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
 
                                 if (status.isNotEmpty()) {
                                     Text(status, style = MaterialTheme.typography.bodySmall, color = glass.accentColor, fontWeight = FontWeight.SemiBold)
@@ -504,12 +504,71 @@ fun ProfileSettingsScreen(
                     }
                 }
 
-                ProfileSectionTab.ACCOUNTS -> {
+                ProfileSectionTab.ACCOUNT -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        item(key = "account_identity_hero") {
+                            GlassHeroCard(cornerRadius = 20.dp) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(46.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0x2EFFFFFF))
+                                                .border(1.dp, Color(0x77FFFFFF), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = profileInitials(account?.displayName ?: "Primary"),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                account?.displayName ?: "Primary Account",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                            Text(
+                                                "@${account?.username ?: "athlete"} · ${if (account?.passwordHash.isNullOrBlank()) "Quick unlock" else "Encrypted"}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color(0xFFE6FFFA)
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = Color.White,
+                                        modifier = Modifier.clickable(onClick = onLockOrSwitchAccount)
+                                    ) {
+                                        Text(
+                                            "Switch / Lock",
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = FitColors.EmeraldInk,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         item(key = "profiles_card") {
                             GlassCard(contentPadding = 0.dp) {
                                 Column(
@@ -520,7 +579,7 @@ fun ProfileSettingsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("Profiles (${profiles.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("Athlete Profiles (${profiles.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                         TextButton(onClick = { showNewProfileForm = !showNewProfileForm }) {
                                             Text(if (showNewProfileForm) "Cancel" else "+ New Profile", fontWeight = FontWeight.SemiBold)
                                         }
@@ -540,9 +599,12 @@ fun ProfileSettingsScreen(
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(36.dp)
+                                                    .size(38.dp)
                                                     .clip(CircleShape)
-                                                    .background(if (active) glass.accentColor else glass.innerWellBg),
+                                                    .background(
+                                                        if (active) Brush.linearGradient(listOf(glass.accentColor, FitColors.BlueOutdoor))
+                                                        else Brush.linearGradient(listOf(glass.innerWellBg, glass.innerWellBg))
+                                                    ),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
@@ -658,12 +720,12 @@ fun ProfileSettingsScreen(
                                     modifier = Modifier.fillMaxWidth().animateContentSize(tween(180)),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text("Account Security", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text("Account Password & Lock", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text(
                                         if (account?.passwordHash.isNullOrBlank()) {
                                             "No password set for @${account?.username ?: "athlete"}. Add one to require unlock on startup."
                                         } else {
-                                            "@${account?.username ?: "athlete"} is protected with salted PBKDF2-SHA256."
+                                            "@${account?.username ?: "athlete"} is protected locally with salted PBKDF2-SHA256."
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -674,7 +736,7 @@ fun ProfileSettingsScreen(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(
-                                            if (showPasswordEditor) "Hide Password Form" else if (account?.passwordHash.isNullOrBlank()) "Set Password" else "Change Password",
+                                            if (showPasswordEditor) "Hide Password Form" else if (account?.passwordHash.isNullOrBlank()) "Set Account Password" else "Change Password",
                                             maxLines = 1,
                                             softWrap = false
                                         )
@@ -756,7 +818,7 @@ fun ProfileSettingsScreen(
                     }
                 }
 
-                ProfileSectionTab.APPEARANCE -> {
+                ProfileSectionTab.SETTINGS -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 16.dp),
@@ -764,7 +826,7 @@ fun ProfileSettingsScreen(
                     ) {
                         item(key = "appearance_card") {
                             GlassCard {
-                                Text("Theme & Dark Mode Palettes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Theme & Liquid-Glass Palettes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     ThemeMode.entries.forEach { mode ->
                                         FilterChip(
@@ -823,6 +885,76 @@ fun ProfileSettingsScreen(
                                                                 .border(1.dp, Color(0x55FFFFFF), CircleShape)
                                                         )
                                                     }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item(key = "clock_audio_card") {
+                            GlassCard {
+                                Text("Stopwatch, Sound FX & Timer Alarms", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Default Clock Variant", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    ClockThemeStyle.entries.forEach { style ->
+                                        FilterChip(
+                                            selected = clockSettings.clockTheme == style,
+                                            onClick = { onSetClockTheme(style) },
+                                            label = { Text(style.label, maxLines = 1, softWrap = false) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    FilterChip(
+                                        selected = clockSettings.sfxEnabled,
+                                        onClick = { onSetSfxEnabled(!clockSettings.sfxEnabled) },
+                                        label = { Text(if (clockSettings.sfxEnabled) "Sound FX On" else "Sound FX Muted", maxLines = 1, softWrap = false) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    FilterChip(
+                                        selected = clockSettings.countdownBeep,
+                                        onClick = { onSetCountdownBeep(!clockSettings.countdownBeep) },
+                                        label = { Text(if (clockSettings.countdownBeep) "3-2-1 Beep On" else "3-2-1 Beep Off", maxLines = 1, softWrap = false) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Text("Timer Alarm Tone (tap to select & preview)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                AlarmSoundId.entries.chunked(2).forEach { pair ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        pair.forEach { sound ->
+                                            val selected = clockSettings.alarmSound == sound
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (selected) glass.accentSoftBg else glass.innerWellBg,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .border(
+                                                        width = if (selected) 1.5.dp else 1.dp,
+                                                        color = if (selected) glass.accentColor else MaterialTheme.colorScheme.outline,
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    )
+                                                    .clickable { onSetAlarmSound(sound, true) }
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Text(
+                                                        sound.title,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (selected) glass.accentColor else MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1
+                                                    )
+                                                    Text(
+                                                        sound.tagline,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1
+                                                    )
                                                 }
                                             }
                                         }

@@ -1,11 +1,14 @@
 package com.pacelog.fitness.ui.screens
 
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,9 +26,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -36,24 +39,40 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.pacelog.fitness.domain.AlarmSoundId
+import com.pacelog.fitness.domain.ClockThemeStyle
+import com.pacelog.fitness.domain.SfxKind
+import com.pacelog.fitness.domain.SoundEffectsEngine
+import com.pacelog.fitness.ui.ClockSettingsState
 import com.pacelog.fitness.ui.StopwatchLap
 import com.pacelog.fitness.ui.StopwatchState
 import com.pacelog.fitness.ui.TimerState
+import com.pacelog.fitness.ui.components.FitLogIcons
+import com.pacelog.fitness.ui.components.GlassCard
 import com.pacelog.fitness.ui.theme.FitColors
+import com.pacelog.fitness.ui.theme.LocalGlassPalette
 import com.pacelog.fitness.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private fun formatStopwatchMs(ms: Long): String {
     val clamped = ms.coerceAtLeast(0L)
@@ -87,6 +106,7 @@ private val WORKOUT_PRESETS = listOf(
 fun StopwatchTimerScreen(
     stopwatch: StopwatchState,
     timer: TimerState,
+    clockSettings: ClockSettingsState,
     onToggleStopwatch: () -> Unit,
     onLapStopwatch: () -> Unit,
     onResetStopwatch: () -> Unit,
@@ -96,12 +116,18 @@ fun StopwatchTimerScreen(
     onMarkTimerFinished: () -> Unit,
     onDismissTimerAlert: () -> Unit,
     onResetTimer: () -> Unit,
+    onSetClockTheme: (ClockThemeStyle) -> Unit,
+    onSetSfxEnabled: (Boolean) -> Unit,
+    onSetCountdownBeep: (Boolean) -> Unit,
+    onSetAlarmSound: (AlarmSoundId, Boolean) -> Unit,
+    onStopAlarmAudio: () -> Unit,
     onBack: () -> Unit
 ) {
     StopwatchTimerContent(
         embedded = false,
         stopwatch = stopwatch,
         timer = timer,
+        clockSettings = clockSettings,
         onToggleStopwatch = onToggleStopwatch,
         onLapStopwatch = onLapStopwatch,
         onResetStopwatch = onResetStopwatch,
@@ -111,6 +137,11 @@ fun StopwatchTimerScreen(
         onMarkTimerFinished = onMarkTimerFinished,
         onDismissTimerAlert = onDismissTimerAlert,
         onResetTimer = onResetTimer,
+        onSetClockTheme = onSetClockTheme,
+        onSetSfxEnabled = onSetSfxEnabled,
+        onSetCountdownBeep = onSetCountdownBeep,
+        onSetAlarmSound = onSetAlarmSound,
+        onStopAlarmAudio = onStopAlarmAudio,
         onBack = onBack
     )
 }
@@ -120,6 +151,7 @@ fun StopwatchTimerContent(
     embedded: Boolean,
     stopwatch: StopwatchState,
     timer: TimerState,
+    clockSettings: ClockSettingsState,
     onToggleStopwatch: () -> Unit,
     onLapStopwatch: () -> Unit,
     onResetStopwatch: () -> Unit,
@@ -129,28 +161,44 @@ fun StopwatchTimerContent(
     onMarkTimerFinished: () -> Unit,
     onDismissTimerAlert: () -> Unit,
     onResetTimer: () -> Unit,
+    onSetClockTheme: (ClockThemeStyle) -> Unit,
+    onSetSfxEnabled: (Boolean) -> Unit,
+    onSetCountdownBeep: (Boolean) -> Unit,
+    onSetAlarmSound: (AlarmSoundId, Boolean) -> Unit,
+    onStopAlarmAudio: () -> Unit,
     onBack: () -> Unit = {}
 ) {
     val isDark = LocalIsDarkTheme.current
+    val glass = LocalGlassPalette.current
     val haptics = LocalHapticFeedback.current
     var mode by remember { mutableIntStateOf(if (timer.isRunning && !stopwatch.isRunning) 1 else 0) }
     var nowMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    var lastCueSecond by remember { mutableIntStateOf(-1) }
+    var showAlarmPicker by remember { mutableStateOf(false) }
 
-    // Ultra-lightweight 100ms tick ONLY while this screen is visible AND a clock is actively running
-    LaunchedEffect(stopwatch.isRunning, timer.isRunning) {
+    // 60ms smooth sweep for running Analog mode, 100ms for Digital/Ring, 0% work when paused
+    val tickMs = if (clockSettings.clockTheme == ClockThemeStyle.ANALOG) 60L else 100L
+    LaunchedEffect(stopwatch.isRunning, timer.isRunning, tickMs, clockSettings.sfxEnabled, clockSettings.countdownBeep) {
+        lastCueSecond = -1
         while (stopwatch.isRunning || timer.isRunning) {
             nowMs = SystemClock.elapsedRealtime()
-            if (timer.isRunning && timer.currentRemainingMs(nowMs) <= 0L) {
-                onMarkTimerFinished()
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                runCatching {
-                    val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75)
-                    tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 350)
-                    delay(380L)
-                    tone.release()
+            if (timer.isRunning) {
+                val remMs = timer.currentRemainingMs(nowMs)
+                if (remMs <= 0L) {
+                    lastCueSecond = -1
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onMarkTimerFinished()
+                } else {
+                    val wholeSec = ((remMs + 999L) / 1000L).toInt()
+                    if (wholeSec in 1..3 && wholeSec != lastCueSecond) {
+                        lastCueSecond = wholeSec
+                        if (clockSettings.sfxEnabled && clockSettings.countdownBeep) {
+                            SoundEffectsEngine.playSfx(SfxKind.COUNTDOWN_PIP, enabled = true)
+                        }
+                    }
                 }
             }
-            delay(100L)
+            delay(tickMs)
         }
         nowMs = SystemClock.elapsedRealtime()
     }
@@ -169,7 +217,7 @@ fun StopwatchTimerContent(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(if (embedded) 0.dp else 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (!embedded) {
             item(key = "top_bar", contentType = "top_bar") {
@@ -219,58 +267,188 @@ fun StopwatchTimerContent(
             }
         }
 
+        // Clock Face Theme + Sound Controls Bar
+        item(key = "clock_style_audio_bar", contentType = "clock_controls") {
+            GlassCard(contentPadding = 12.dp) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().animateContentSize(tween(180)),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ClockThemeStyle.entries.forEach { style ->
+                            FilterChip(
+                                selected = clockSettings.clockTheme == style,
+                                onClick = { onSetClockTheme(style) },
+                                label = { Text(style.label, maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold) }
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = clockSettings.sfxEnabled,
+                            onClick = { onSetSfxEnabled(!clockSettings.sfxEnabled) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (clockSettings.sfxEnabled) FitLogIcons.VolumeUp else FitLogIcons.VolumeOff,
+                                    contentDescription = "Sound Effects",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    if (clockSettings.sfxEnabled) "SFX On" else "Muted",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        )
+                        FilterChip(
+                            selected = clockSettings.countdownBeep,
+                            onClick = { onSetCountdownBeep(!clockSettings.countdownBeep) },
+                            label = { Text("3-2-1 Beep", maxLines = 1, softWrap = false) }
+                        )
+                        FilterChip(
+                            selected = showAlarmPicker,
+                            onClick = { showAlarmPicker = !showAlarmPicker },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = FitLogIcons.Bell,
+                                    contentDescription = "Alarm Tone",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    clockSettings.alarmSound.title,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showAlarmPicker) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Select & Preview Timer Alarm (8 Offline Tones)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                TextButton(
+                                    onClick = {
+                                        onStopAlarmAudio()
+                                        showAlarmPicker = false
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Done", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            AlarmSoundId.entries.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    pair.forEach { sound ->
+                                        val selected = clockSettings.alarmSound == sound
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (selected) glass.accentSoftBg else glass.innerWellBg,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .border(
+                                                    width = if (selected) 1.5.dp else 1.dp,
+                                                    color = if (selected) glass.accentColor else MaterialTheme.colorScheme.outline,
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                                .clickable { onSetAlarmSound(sound, true) }
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    sound.title,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (selected) glass.accentColor else MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1
+                                                )
+                                                Text(
+                                                    sound.tagline,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (mode == 0) {
             item(key = "stopwatch_face", contentType = "clock_face") {
                 val elapsed = stopwatch.currentElapsedMs(nowMs)
                 val lastLapTotal = stopwatch.laps.firstOrNull()?.totalElapsedMs ?: 0L
                 val currentLapElapsed = (elapsed - lastLapTotal).coerceAtLeast(0L)
-                val sweep = ((elapsed % 60_000L) / 60_000f) * 360f
-                val trackColor = MaterialTheme.colorScheme.outline
+                val primaryText = formatStopwatchMs(elapsed)
+                val subText = "Lap ${stopwatch.laps.size + 1} · ${formatStopwatchMs(currentLapElapsed)}"
+                val accent = if (stopwatch.isRunning) FitColors.EmeraldHero else FitColors.BlueOutdoor
 
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    elevation = CardDefaults.cardElevation(0.dp)
+                GlassCard(
+                    accentBorder = if (stopwatch.isRunning) FitColors.EmeraldHero else null,
+                    contentPadding = 20.dp
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(20.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        Box(
-                            modifier = Modifier.size(216.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawArc(
-                                    color = trackColor,
-                                    startAngle = -90f,
-                                    sweepAngle = 360f,
-                                    useCenter = false,
-                                    style = Stroke(width = 14f, cap = StrokeCap.Round)
-                                )
-                                drawArc(
-                                    color = if (stopwatch.isRunning) FitColors.EmeraldHero else FitColors.BlueOutdoor,
-                                    startAngle = -90f,
-                                    sweepAngle = sweep,
-                                    useCenter = false,
-                                    style = Stroke(width = 14f, cap = StrokeCap.Round)
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = formatStopwatchMs(elapsed),
-                                    style = MaterialTheme.typography.displayMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Lap ${stopwatch.laps.size + 1} · ${formatStopwatchMs(currentLapElapsed)}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = FitColors.BlueOutdoor,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                        when (clockSettings.clockTheme) {
+                            ClockThemeStyle.ANALOG -> AnalogChronographClockFace(
+                                ms = elapsed,
+                                primaryReadout = primaryText,
+                                secondaryLabel = subText,
+                                accentColor = accent,
+                                isRunning = stopwatch.isRunning,
+                                isCountdown = false
+                            )
+                            ClockThemeStyle.DIGITAL -> DigitalClockFace(
+                                primaryReadout = primaryText,
+                                secondaryLabel = subText,
+                                badge = if (stopwatch.isRunning) "LIVE CHRONOGRAPH" else "STANDBY",
+                                accentColor = accent
+                            )
+                            ClockThemeStyle.LIQUID_RING -> LiquidRingClockFace(
+                                fraction = (elapsed % 60_000L) / 60_000f,
+                                primaryReadout = primaryText,
+                                secondaryLabel = subText,
+                                accentColor = accent,
+                                isDark = isDark
+                            )
                         }
 
                         Row(
@@ -280,9 +458,7 @@ fun StopwatchTimerContent(
                             OutlinedButton(
                                 onClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (stopwatch.isRunning || elapsed > 0L) {
-                                        if (stopwatch.isRunning) onLapStopwatch() else onResetStopwatch()
-                                    }
+                                    if (stopwatch.isRunning) onLapStopwatch() else onResetStopwatch()
                                 },
                                 enabled = elapsed > 0L,
                                 shape = RoundedCornerShape(14.dp),
@@ -370,16 +546,15 @@ fun StopwatchTimerContent(
                     remaining <= 10_000L && timer.isRunning -> FitColors.AmberGym
                     else -> FitColors.EmeraldHero
                 }
-                val trackColor = MaterialTheme.colorScheme.outline
+                val readout = formatCountdownMs(remaining)
+                val subLabel = "Target: ${formatCountdownMs(timer.presetDurationMs)}"
 
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    elevation = CardDefaults.cardElevation(0.dp)
+                GlassCard(
+                    accentBorder = if (timer.finishedAlert) FitColors.RoseTest else null,
+                    contentPadding = 20.dp
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(20.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
@@ -395,52 +570,48 @@ fun StopwatchTimerContent(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        "Time's Up!",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = FitColors.RoseTest,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "Time's Up!",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = FitColors.RoseTest,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            "Playing: ${clockSettings.alarmSound.title}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     TextButton(onClick = onDismissTimerAlert) {
-                                        Text("Reset", fontWeight = FontWeight.Bold)
+                                        Text("Stop Alarm", fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
                         }
 
-                        Box(
-                            modifier = Modifier.size(216.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawArc(
-                                    color = trackColor,
-                                    startAngle = -90f,
-                                    sweepAngle = 360f,
-                                    useCenter = false,
-                                    style = Stroke(width = 14f, cap = StrokeCap.Round)
-                                )
-                                drawArc(
-                                    color = ringColor,
-                                    startAngle = -90f,
-                                    sweepAngle = fraction * 360f,
-                                    useCenter = false,
-                                    style = Stroke(width = 14f, cap = StrokeCap.Round)
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = formatCountdownMs(remaining),
-                                    style = MaterialTheme.typography.displayMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (timer.finishedAlert) FitColors.RoseTest else MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Target: ${formatCountdownMs(timer.presetDurationMs)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                        when (clockSettings.clockTheme) {
+                            ClockThemeStyle.ANALOG -> AnalogChronographClockFace(
+                                ms = remaining,
+                                primaryReadout = readout,
+                                secondaryLabel = subLabel,
+                                accentColor = ringColor,
+                                isRunning = timer.isRunning,
+                                isCountdown = true
+                            )
+                            ClockThemeStyle.DIGITAL -> DigitalClockFace(
+                                primaryReadout = readout,
+                                secondaryLabel = subLabel,
+                                badge = if (timer.finishedAlert) "ALARM ACTIVE" else if (timer.isRunning) "COUNTDOWN" else "PAUSED",
+                                accentColor = ringColor
+                            )
+                            ClockThemeStyle.LIQUID_RING -> LiquidRingClockFace(
+                                fraction = fraction,
+                                primaryReadout = readout,
+                                secondaryLabel = subLabel,
+                                accentColor = ringColor,
+                                isDark = isDark
+                            )
                         }
 
                         Row(
@@ -499,29 +670,277 @@ fun StopwatchTimerContent(
             }
 
             item(key = "presets", contentType = "presets") {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    elevation = CardDefaults.cardElevation(0.dp)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Workout & Rest Presets", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            WORKOUT_PRESETS.forEach { preset ->
-                                FilterChip(
-                                    selected = timer.presetDurationMs == preset.durationMs,
-                                    onClick = { onSelectTimerPreset(preset.durationMs) },
-                                    label = { Text(preset.label, maxLines = 1, softWrap = false) }
-                                )
-                            }
+                GlassCard {
+                    Text("Workout & Rest Presets", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        WORKOUT_PRESETS.forEach { preset ->
+                            FilterChip(
+                                selected = timer.presetDurationMs == preset.durationMs,
+                                onClick = { onSelectTimerPreset(preset.durationMs) },
+                                label = { Text(preset.label, maxLines = 1, softWrap = false) }
+                            )
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AnalogChronographClockFace(
+    ms: Long,
+    primaryReadout: String,
+    secondaryLabel: String,
+    accentColor: Color,
+    isRunning: Boolean,
+    isCountdown: Boolean
+) {
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val outlineColor = MaterialTheme.colorScheme.outline
+
+    val secondDeg = ((ms % 60_000L) / 60_000f) * 360f
+    val minuteProgress = ((ms % 1_800_000L) / 1_800_000f) * 360f
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier.size(236.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val radius = size.minDimension / 2f
+                val center = Offset(size.width / 2f, size.height / 2f)
+
+                // Outer mechanical metallic bezel ring
+                drawCircle(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0x55FFFFFF), outlineColor, Color(0x33000000))
+                    ),
+                    radius = radius - 2f,
+                    center = center,
+                    style = Stroke(width = 10f)
+                )
+
+                // Inner dial face
+                drawCircle(
+                    color = surfaceColor,
+                    radius = radius - 10f,
+                    center = center
+                )
+
+                // 60 tick marks around perimeter
+                val tickOuter = radius - 16f
+                for (i in 0 until 60) {
+                    val angleRad = ((i * 6f) - 90f) * (PI / 180.0)
+                    val isCardinal = i % 15 == 0
+                    val isFiveMin = i % 5 == 0
+                    val tickInner = when {
+                        isCardinal -> tickOuter - 18f
+                        isFiveMin -> tickOuter - 13f
+                        else -> tickOuter - 7f
+                    }
+                    val tickColor = when {
+                        isCardinal -> accentColor
+                        isFiveMin -> onSurfaceColor.copy(alpha = 0.78f)
+                        else -> mutedColor.copy(alpha = 0.45f)
+                    }
+                    drawLine(
+                        color = tickColor,
+                        start = Offset(
+                            center.x + (cos(angleRad) * tickInner).toFloat(),
+                            center.y + (sin(angleRad) * tickInner).toFloat()
+                        ),
+                        end = Offset(
+                            center.x + (cos(angleRad) * tickOuter).toFloat(),
+                            center.y + (sin(angleRad) * tickOuter).toFloat()
+                        ),
+                        strokeWidth = if (isCardinal) 4.2f else if (isFiveMin) 2.8f else 1.5f,
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // Minute sub-dial at top center
+                val subCenter = Offset(center.x, center.y - radius * 0.38f)
+                val subRadius = radius * 0.19f
+                drawCircle(
+                    color = mutedColor.copy(alpha = 0.25f),
+                    radius = subRadius,
+                    center = subCenter,
+                    style = Stroke(width = 2.2f)
+                )
+                val minAngle = (minuteProgress - 90f) * (PI / 180.0)
+                drawLine(
+                    color = onSurfaceColor,
+                    start = subCenter,
+                    end = Offset(
+                        subCenter.x + (cos(minAngle) * (subRadius * 0.72f)).toFloat(),
+                        subCenter.y + (sin(minAngle) * (subRadius * 0.72f)).toFloat()
+                    ),
+                    strokeWidth = 3.2f,
+                    cap = StrokeCap.Round
+                )
+
+                // Sweeping second hand + counterweight tail
+                val secAngle = (secondDeg - 90f) * (PI / 180.0)
+                val tipLen = radius - 26f
+                val tailLen = radius * 0.22f
+                drawLine(
+                    color = accentColor,
+                    start = Offset(
+                        center.x - (cos(secAngle) * tailLen).toFloat(),
+                        center.y - (sin(secAngle) * tailLen).toFloat()
+                    ),
+                    end = Offset(
+                        center.x + (cos(secAngle) * tipLen).toFloat(),
+                        center.y + (sin(secAngle) * tipLen).toFloat()
+                    ),
+                    strokeWidth = 4.6f,
+                    cap = StrokeCap.Round
+                )
+
+                // Center jewel pivot
+                drawCircle(
+                    color = accentColor,
+                    radius = 9f,
+                    center = center
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 3.5f,
+                    center = center
+                )
+            }
+
+            // Crisp recessed readout window at bottom half of dial
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.background.copy(alpha = 0.90f),
+                border = BorderStroke(1.dp, outlineColor),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 38.dp)
+            ) {
+                Text(
+                    text = primaryReadout,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (isRunning) accentColor else onSurfaceColor,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+
+        Text(
+            text = if (isCountdown) "Analog Chrono · $secondaryLabel" else secondaryLabel,
+            style = MaterialTheme.typography.labelLarge,
+            color = accentColor,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun DigitalClockFace(
+    primaryReadout: String,
+    secondaryLabel: String,
+    badge: String,
+    accentColor: Color
+) {
+    val glass = LocalGlassPalette.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(glass.innerWellBg)
+            .border(1.5.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            .padding(vertical = 26.dp, horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = badge,
+            style = MaterialTheme.typography.labelSmall,
+            color = accentColor,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Text(
+            text = primaryReadout,
+            style = MaterialTheme.typography.displayLarge,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Black,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = secondaryLabel,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun LiquidRingClockFace(
+    fraction: Float,
+    primaryReadout: String,
+    secondaryLabel: String,
+    accentColor: Color,
+    isDark: Boolean
+) {
+    val trackColor = MaterialTheme.colorScheme.outline
+    Box(
+        modifier = Modifier.size(220.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        accentColor.copy(alpha = if (isDark) 0.22f else 0.12f),
+                        Color.Transparent
+                    )
+                ),
+                radius = size.minDimension / 2f
+            )
+            drawArc(
+                color = trackColor,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                style = Stroke(width = 16f, cap = StrokeCap.Round)
+            )
+            drawArc(
+                brush = Brush.sweepGradient(
+                    colors = listOf(accentColor, FitColors.BlueOutdoor, accentColor)
+                ),
+                startAngle = -90f,
+                sweepAngle = fraction.coerceIn(0f, 1f) * 360f,
+                useCenter = false,
+                style = Stroke(width = 16f, cap = StrokeCap.Round)
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = primaryReadout,
+                style = MaterialTheme.typography.displayMedium,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = secondaryLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = accentColor,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }
@@ -544,11 +963,11 @@ private fun LapRowCard(
         else -> MaterialTheme.colorScheme.outline
     }
 
-    Card(
+    Surface(
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = badgeBg),
+        color = badgeBg,
         border = BorderStroke(1.dp, border),
-        elevation = CardDefaults.cardElevation(0.dp)
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),

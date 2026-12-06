@@ -17,12 +17,16 @@ import com.pacelog.fitness.data.UserProfileEntity
 import com.pacelog.fitness.data.WorkoutEntity
 import com.pacelog.fitness.data.migrateLegacyWorkout
 import com.pacelog.fitness.domain.AccountSecurity
+import com.pacelog.fitness.domain.AlarmSoundId
 import com.pacelog.fitness.domain.BackupExport
 import com.pacelog.fitness.domain.BackupPayload
+import com.pacelog.fitness.domain.ClockThemeStyle
 import com.pacelog.fitness.domain.DayTotals
 import com.pacelog.fitness.domain.FitnessCalculations
 import com.pacelog.fitness.domain.ReportPeriod
 import com.pacelog.fitness.domain.ReportSummary
+import com.pacelog.fitness.domain.SfxKind
+import com.pacelog.fitness.domain.SoundEffectsEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,6 +93,14 @@ data class TimerState(
         else remainingAtPauseMs
     }
 }
+
+@Immutable
+data class ClockSettingsState(
+    val clockTheme: ClockThemeStyle = ClockThemeStyle.ANALOG,
+    val sfxEnabled: Boolean = true,
+    val countdownBeep: Boolean = true,
+    val alarmSound: AlarmSoundId = AlarmSoundId.CRYSTAL_CHIME
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PaceLogViewModel(application: Application) : AndroidViewModel(application) {
@@ -174,11 +186,56 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
     private val _timerState = MutableStateFlow(TimerState())
     val timerState: StateFlow<TimerState> = _timerState.asStateFlow()
 
+    private val _clockSettings = MutableStateFlow(loadClockSettings())
+    val clockSettings: StateFlow<ClockSettingsState> = _clockSettings.asStateFlow()
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             migrateLegacySchedulePrefs()
             bootstrapSession()
         }
+    }
+
+    private fun loadClockSettings(): ClockSettingsState {
+        val themeName = prefs.getString(KEY_CLOCK_THEME, ClockThemeStyle.ANALOG.name)
+        val alarmName = prefs.getString(KEY_ALARM_SOUND, AlarmSoundId.CRYSTAL_CHIME.name)
+        val sfx = prefs.getBoolean(KEY_CLOCK_SFX, true)
+        val beep = prefs.getBoolean(KEY_CLOCK_BEEP, true)
+        return ClockSettingsState(
+            clockTheme = themeName?.let { runCatching { ClockThemeStyle.valueOf(it) }.getOrNull() }
+                ?: ClockThemeStyle.ANALOG,
+            sfxEnabled = sfx,
+            countdownBeep = beep,
+            alarmSound = alarmName?.let { runCatching { AlarmSoundId.valueOf(it) }.getOrNull() }
+                ?: AlarmSoundId.CRYSTAL_CHIME
+        )
+    }
+
+    fun setClockTheme(style: ClockThemeStyle) {
+        _clockSettings.value = _clockSettings.value.copy(clockTheme = style)
+        prefs.edit().putString(KEY_CLOCK_THEME, style.name).apply()
+    }
+
+    fun setSfxEnabled(enabled: Boolean) {
+        _clockSettings.value = _clockSettings.value.copy(sfxEnabled = enabled)
+        prefs.edit().putBoolean(KEY_CLOCK_SFX, enabled).apply()
+    }
+
+    fun setCountdownBeep(enabled: Boolean) {
+        _clockSettings.value = _clockSettings.value.copy(countdownBeep = enabled)
+        prefs.edit().putBoolean(KEY_CLOCK_BEEP, enabled).apply()
+    }
+
+    fun setAlarmSound(sound: AlarmSoundId, preview: Boolean = false) {
+        _clockSettings.value = _clockSettings.value.copy(alarmSound = sound)
+        prefs.edit().putString(KEY_ALARM_SOUND, sound.name).apply()
+        if (preview) {
+            SoundEffectsEngine.previewAlarm(sound)
+        }
+    }
+
+    fun stopAlarmAudio() {
+        SoundEffectsEngine.stopAlarm()
     }
 
     private fun migrateLegacySchedulePrefs() {
@@ -489,6 +546,10 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
     fun toggleStopwatch() {
         val cur = _stopwatchState.value
         val now = SystemClock.elapsedRealtime()
+        SoundEffectsEngine.playSfx(
+            if (cur.isRunning) SfxKind.PAUSE else SfxKind.START,
+            _clockSettings.value.sfxEnabled
+        )
         _stopwatchState.value = if (cur.isRunning) {
             cur.copy(
                 isRunning = false,
@@ -508,6 +569,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         val now = SystemClock.elapsedRealtime()
         val total = cur.currentElapsedMs(now)
         if (total <= 0L) return
+        SoundEffectsEngine.playSfx(SfxKind.LAP, _clockSettings.value.sfxEnabled)
         val prevTotal = cur.laps.firstOrNull()?.totalElapsedMs ?: 0L
         val split = (total - prevTotal).coerceAtLeast(0L)
         val newLap = StopwatchLap(
@@ -519,11 +581,13 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun resetStopwatch() {
+        SoundEffectsEngine.playSfx(SfxKind.RESET, _clockSettings.value.sfxEnabled)
         _stopwatchState.value = StopwatchState()
     }
 
     // --- Countdown Timer controls ---
     fun selectTimerPreset(durationMs: Long) {
+        SoundEffectsEngine.stopAlarm()
         val clamped = durationMs.coerceIn(1_000L, 3_600_000L * 6)
         _timerState.value = TimerState(
             isRunning = false,
@@ -548,6 +612,11 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
     fun toggleTimer() {
         val cur = _timerState.value
         val now = SystemClock.elapsedRealtime()
+        SoundEffectsEngine.stopAlarm()
+        SoundEffectsEngine.playSfx(
+            if (cur.isRunning) SfxKind.PAUSE else SfxKind.START,
+            _clockSettings.value.sfxEnabled
+        )
         if (cur.isRunning) {
             val rem = cur.currentRemainingMs(now)
             _timerState.value = cur.copy(
@@ -569,6 +638,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
     fun markTimerFinished() {
         val cur = _timerState.value
         if (!cur.isRunning) return
+        SoundEffectsEngine.startAlarmLoop(_clockSettings.value.alarmSound)
         _timerState.value = cur.copy(
             isRunning = false,
             remainingAtPauseMs = 0L,
@@ -578,6 +648,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun dismissTimerAlert() {
+        SoundEffectsEngine.stopAlarm()
         val cur = _timerState.value
         _timerState.value = cur.copy(
             remainingAtPauseMs = cur.presetDurationMs,
@@ -586,6 +657,8 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun resetTimer() {
+        SoundEffectsEngine.stopAlarm()
+        SoundEffectsEngine.playSfx(SfxKind.RESET, _clockSettings.value.sfxEnabled)
         val cur = _timerState.value
         _timerState.value = TimerState(
             isRunning = false,
@@ -594,6 +667,11 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
             targetEndRealtimeMs = 0L,
             finishedAlert = false
         )
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        SoundEffectsEngine.stopAlarm()
     }
 
     private fun loadLegacyPrefsProfile(): UserProfileEntity? {
@@ -706,5 +784,9 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         private const val KEY_SCHED_MIGRATED = "schedule_migrated_v4"
         private const val KEY_ACTIVE_ACCOUNT_ID = "active_account_id"
         private const val KEY_SESSION_UNLOCKED = "session_unlocked"
+        private const val KEY_CLOCK_THEME = "clock_theme_v5"
+        private const val KEY_CLOCK_SFX = "clock_sfx_enabled_v5"
+        private const val KEY_CLOCK_BEEP = "clock_countdown_beep_v5"
+        private const val KEY_ALARM_SOUND = "clock_alarm_sound_v5"
     }
 }

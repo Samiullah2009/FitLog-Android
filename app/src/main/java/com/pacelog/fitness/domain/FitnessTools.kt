@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import com.pacelog.fitness.data.ActivityLevel
 import com.pacelog.fitness.data.BiologicalSex
 import java.util.Locale
+import kotlin.math.exp
+import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -301,5 +303,172 @@ object FitnessTools {
             points == 2 -> PasswordStrengthInfo(2, "Fair · solid local lock", 0.68f)
             else -> PasswordStrengthInfo(3, "Strong", 1.0f)
         }
+    }
+
+    @Immutable
+    data class Vo2MaxResult(
+        val vo2Max: Double,
+        val category: String,
+        val fitnessAgeYears: Int,
+        val easyPaceSecKm: Int,
+        val tempoPaceSecKm: Int,
+        val intervalPaceSecKm: Int,
+        val predicted1600mSec: Int
+    )
+
+    fun estimateVo2Max(
+        distanceMeters: Double,
+        durationSeconds: Double,
+        ageYears: Int,
+        sex: BiologicalSex
+    ): Vo2MaxResult {
+        val distM = distanceMeters.coerceIn(400.0, 25_000.0)
+        val durMin = (durationSeconds / 60.0).coerceIn(1.5, 180.0)
+        val age = ageYears.coerceIn(12, 90)
+
+        val v = distM / durMin
+        val vo2Cost = -4.6 + 0.182258 * v + 0.000104 * v * v
+        val pctVo2Max = 0.8 + 0.1894393 * exp(-0.012778 * durMin) + 0.2989558 * exp(-0.1932605 * durMin)
+        val rawVo2 = (vo2Cost / pctVo2Max.coerceAtLeast(0.5)).coerceIn(20.0, 85.0)
+        val vo2Max = (rawVo2 * 10.0).roundToInt() / 10.0
+
+        val male = sex == BiologicalSex.MALE
+        val category = when {
+            vo2Max >= (if (male) 56.0 else 50.0) -> "Superior"
+            vo2Max >= (if (male) 49.0 else 43.0) -> "Excellent"
+            vo2Max >= (if (male) 42.0 else 36.0) -> "Good"
+            vo2Max >= (if (male) 35.0 else 30.0) -> "Fair"
+            else -> "Developing"
+        }
+
+        val baselineAvg = ((if (male) 48.0 else 41.0) - (age - 20) * 0.35).coerceAtLeast(28.0)
+        val fitnessAge = (age - (vo2Max - baselineAvg) * 0.65).roundToInt().coerceIn(16, 80)
+
+        val paceSecKmBase = (durMin * 60.0) / (distM / 1000.0)
+        return Vo2MaxResult(
+            vo2Max = vo2Max,
+            category = category,
+            fitnessAgeYears = fitnessAge,
+            easyPaceSecKm = (paceSecKmBase * 1.24).roundToInt(),
+            tempoPaceSecKm = (paceSecKmBase * 1.07).roundToInt(),
+            intervalPaceSecKm = (paceSecKmBase * 0.94).roundToInt(),
+            predicted1600mSec = ((durMin * 60.0) * (1600.0 / distM).pow(1.06)).roundToInt()
+        )
+    }
+
+    @Immutable
+    data class HiitPlanSummary(
+        val totalSeconds: Int,
+        val workSecondsTotal: Int,
+        val restSecondsTotal: Int,
+        val estimatedKcalMin: Int,
+        val estimatedKcalMax: Int
+    )
+
+    fun computeHiitPlan(
+        warmupSec: Int,
+        workSec: Int,
+        restSec: Int,
+        rounds: Int,
+        cooldownSec: Int,
+        weightKg: Double
+    ): HiitPlanSummary {
+        val warmup = warmupSec.coerceIn(0, 1800)
+        val work = workSec.coerceIn(5, 600)
+        val rest = restSec.coerceIn(0, 600)
+        val r = rounds.coerceIn(1, 50)
+        val cooldown = cooldownSec.coerceIn(0, 1800)
+        val w = weightKg.coerceIn(30.0, 250.0)
+
+        val workTotal = work * r
+        val restTotal = rest * (r - 1).coerceAtLeast(0)
+        val total = warmup + workTotal + restTotal + cooldown
+
+        val kcalMin = (((warmup + cooldown) / 3600.0) * 3.5 * w +
+            (workTotal / 3600.0) * 8.2 * w +
+            (restTotal / 3600.0) * 2.5 * w).roundToInt().coerceAtLeast(1)
+        val kcalMax = (((warmup + cooldown) / 3600.0) * 4.5 * w +
+            (workTotal / 3600.0) * 11.2 * w +
+            (restTotal / 3600.0) * 3.5 * w).roundToInt().coerceAtLeast(kcalMin.coerceAtLeast(2))
+
+        return HiitPlanSummary(
+            totalSeconds = total,
+            workSecondsTotal = workTotal,
+            restSecondsTotal = restTotal,
+            estimatedKcalMin = kcalMin,
+            estimatedKcalMax = kcalMax
+        )
+    }
+
+    enum class ClimateMode(val label: String) {
+        COOL("Cool (<15°C)"),
+        MODERATE("Moderate"),
+        HOT("Hot / Humid")
+    }
+
+    @Immutable
+    data class BodyAndHydrationResult(
+        val navyBodyFatPct: Double?,
+        val leanMassKg: Double?,
+        val fatMassKg: Double?,
+        val idealWeightMinKg: Double,
+        val idealWeightMaxKg: Double,
+        val sweatLossLiters: Double,
+        val recommendedIntakeLiters: Double,
+        val sodiumMg: Int
+    )
+
+    fun computeBodyAndHydration(
+        weightKg: Double,
+        heightCm: Double,
+        sex: BiologicalSex,
+        waistCm: Double,
+        neckCm: Double,
+        hipCm: Double,
+        sessionMinutes: Int,
+        climate: ClimateMode
+    ): BodyAndHydrationResult {
+        val w = weightKg.coerceIn(25.0, 300.0)
+        val h = heightCm.coerceIn(100.0, 240.0)
+        val mins = sessionMinutes.coerceIn(10, 360)
+
+        var bf: Double? = null
+        if (waistCm > 40.0 && neckCm > 20.0) {
+            if (sex == BiologicalSex.MALE && waistCm > neckCm) {
+                val raw = 495.0 / (1.0324 - 0.19077 * log10(waistCm - neckCm) + 0.15456 * log10(h)) - 450.0
+                if (raw.isFinite() && raw in 2.0..65.0) bf = (raw * 10.0).roundToInt() / 10.0
+            } else if (sex == BiologicalSex.FEMALE && hipCm > 40.0 && waistCm + hipCm > neckCm) {
+                val raw = 495.0 / (1.29579 - 0.35004 * log10(waistCm + hipCm - neckCm) + 0.221 * log10(h)) - 450.0
+                if (raw.isFinite() && raw in 5.0..65.0) bf = (raw * 10.0).roundToInt() / 10.0
+            }
+        }
+
+        val fatMass = bf?.let { ((w * it / 100.0) * 10.0).roundToInt() / 10.0 }
+        val leanMass = fatMass?.let { ((w - it) * 10.0).roundToInt() / 10.0 }
+
+        val hM = h / 100.0
+        val idealMin = (18.5 * hM * hM * 10.0).roundToInt() / 10.0
+        val idealMax = (24.9 * hM * hM * 10.0).roundToInt() / 10.0
+
+        val climateRate = when (climate) {
+            ClimateMode.HOT -> 1.15
+            ClimateMode.MODERATE -> 0.85
+            ClimateMode.COOL -> 0.60
+        }
+        val weightScale = w / 70.0
+        val sweatLoss = ((mins / 60.0) * climateRate * weightScale * 100.0).roundToInt() / 100.0
+        val intake = (sweatLoss * 1.15 * 100.0).roundToInt() / 100.0
+        val sodium = (sweatLoss * (if (climate == ClimateMode.HOT) 920.0 else 680.0)).roundToInt()
+
+        return BodyAndHydrationResult(
+            navyBodyFatPct = bf,
+            leanMassKg = leanMass,
+            fatMassKg = fatMass,
+            idealWeightMinKg = idealMin,
+            idealWeightMaxKg = idealMax,
+            sweatLossLiters = sweatLoss,
+            recommendedIntakeLiters = intake,
+            sodiumMg = sodium
+        )
     }
 }

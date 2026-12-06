@@ -221,7 +221,7 @@ fun DashboardScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                "Pace splits, Stopwatch, WHO BMI, Macros & HR/1RM",
+                                "8 tools: Pace, Stopwatch, HIIT, BMI, Macros, HR, VO2 & Sweat",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -238,9 +238,12 @@ fun DashboardScreen(
                     listOf(
                         FitnessToolTab.PACE to "Pace",
                         FitnessToolTab.TIMER to if (isClockActive) "Timer •" else "Timer",
+                        FitnessToolTab.HIIT to "HIIT",
                         FitnessToolTab.BMI to "BMI",
                         FitnessToolTab.MACROS to "Macros",
-                        FitnessToolTab.ZONES to "HR / 1RM"
+                        FitnessToolTab.ZONES to "HR / 1RM",
+                        FitnessToolTab.VO2 to "VO2 Max",
+                        FitnessToolTab.HYDRATION to "Sweat"
                     ).forEach { (tab, label) ->
                         OutlinedButton(
                             onClick = { onOpenTools(tab) },

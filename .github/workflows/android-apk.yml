@@ -62,22 +62,22 @@ jobs:
       - name: Prepare APK artifact
         run: |
           mkdir -p dist-apk
-          cp app/build/outputs/apk/release/*.apk dist-apk/StridePulse-v4.10.apk
-          ls -lh dist-apk/StridePulse-v4.10.apk
+          cp app/build/outputs/apk/release/*.apk dist-apk/StridePulse-v5.00.apk
+          ls -lh dist-apk/StridePulse-v5.00.apk
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: StridePulse-v4.10-APK
-          path: dist-apk/StridePulse-v4.10.apk
+          name: StridePulse-v5.00-APK
+          path: dist-apk/StridePulse-v5.00.apk
 
       - name: Publish APK Release
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v4.10.${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" dist-apk/StridePulse-v4.10.apk \
-            --title "StridePulse Android v4.10 ($TAG)" \
-            --notes "StridePulse v4.10 Release APK: Decluttered 5-tab architecture (Home, Journal, Schedule, Tools, Profile), unified Athlete Tools Hub (1.6km Pace & Track Splits Calculator, Lap Stopwatch & Countdown Timer, WHO/CDC BMI Calculator, Calories & Macro Target Planner, Karvonen HR Zones & Epley 1RM), upgraded Account Creation & Auth with password visibility/strength meter, smooth hardware-friendly animations, and 1GB RAM / 1500mAh optimization." || \
-          gh release upload "$TAG" dist-apk/StridePulse-v4.10.apk --clobber
+          TAG="v5.00.${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" dist-apk/StridePulse-v5.00.apk \
+            --title "StridePulse Android v5.00 ($TAG)" \
+            --notes "StridePulse v5.00 Major Overhaul: Luminous Liquid-Glass Prism Startup Screen, specular Liquid-Glass & Glassmorphism UI across all screens, 3 Stopwatch & Timer clock themes (Analog Realistic Chronograph dial, Digital precision readout, Liquid Ring halo), offline AudioTrack SFX + 8 selectable timer alarms (Crystal Chime, Gym Ring Bell, Track Whistle, Sonar Pulse, Zen Resonance, Sunrise Marimba, Sprint Starter, Midnight Beacon), 8 Athlete Tools (added HIIT & Interval Builder with Timer integration, VO2 Max & Race Readiness, Body Fat & Sweat Hydration), redesigned Sign In / Create Account experience, strictly separated Biometrics / Account / Settings tabs, and zero idle drain optimization for 1GB RAM / 1500mAh devices." || \
+          gh release upload "$TAG" dist-apk/StridePulse-v5.00.apk --clobber

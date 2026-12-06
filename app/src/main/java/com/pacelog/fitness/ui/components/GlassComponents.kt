@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -27,14 +28,14 @@ import com.pacelog.fitness.domain.CalorieRange
 import com.pacelog.fitness.ui.theme.LocalGlassPalette
 
 /**
- * Battery- & 1GB-RAM-friendly frosted specular glass card.
- * Uses pre-computed translucent gradients + 1dp specular rim stroke with ZERO GPU RenderEffect blur
- * so scrolling stays locked at 60fps even on budget devices.
+ * Ultra-lightweight Liquid Glass card designed for 1GB RAM / 1500mAh devices.
+ * Achieves specular frosted depth using pre-computed multi-stop gradients, inner refractive
+ * top-edge sheen, and beveled gradient borders with ZERO GPU RenderEffect blur so scrolling stays 60fps.
  */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp = 20.dp,
     accentBorder: Color? = null,
     tintedFill: Color? = null,
     onClick: (() -> Unit)? = null,
@@ -48,19 +49,22 @@ fun GlassCard(
             colors = listOf(tintedFill.copy(alpha = 0.96f), tintedFill.copy(alpha = 0.84f))
         )
     } else {
-        Brush.verticalGradient(
+        Brush.linearGradient(
             colors = listOf(glass.glassFillTop, glass.glassFillBottom)
         )
     }
     val borderBrush = if (accentBorder != null) {
         Brush.linearGradient(
-            colors = listOf(accentBorder.copy(alpha = 0.72f), glass.glassBorderEnd)
+            colors = listOf(accentBorder.copy(alpha = 0.85f), glass.glassBorderEnd)
         )
     } else {
         Brush.linearGradient(
             colors = listOf(glass.glassBorderStart, glass.glassBorderEnd)
         )
     }
+    val sheenBrush = Brush.verticalGradient(
+        colors = listOf(glass.liquidHighlight, Color.Transparent)
+    )
 
     val clickableModifier = if (onClick != null) {
         Modifier.clickable(onClick = onClick)
@@ -76,6 +80,13 @@ fun GlassCard(
             .border(width = 1.dp, brush = borderBrush, shape = shape)
             .then(clickableModifier)
     ) {
+        // Subtle refractive top-edge liquid sheen band
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp)
+                .background(sheenBrush)
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -89,7 +100,7 @@ fun GlassCard(
 @Composable
 fun GlassHeroCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 22.dp,
+    cornerRadius: Dp = 24.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val glass = LocalGlassPalette.current
@@ -98,7 +109,10 @@ fun GlassHeroCard(
         colors = listOf(glass.heroGradStart, glass.heroGradEnd)
     )
     val rimBrush = Brush.linearGradient(
-        colors = listOf(Color(0x66FFFFFF), Color(0x18FFFFFF))
+        colors = listOf(Color(0x88FFFFFF), Color(0x20FFFFFF))
+    )
+    val sheenBrush = Brush.verticalGradient(
+        colors = listOf(Color(0x36FFFFFF), Color.Transparent)
     )
 
     Box(
@@ -108,6 +122,12 @@ fun GlassHeroCard(
             .background(heroBrush, shape)
             .border(width = 1.dp, brush = rimBrush, shape = shape)
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .background(sheenBrush)
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -133,7 +153,7 @@ fun GlassStatTile(
         color = bg,
         modifier = modifier.border(
             width = 1.dp,
-            color = accent.copy(alpha = 0.25f),
+            color = accent.copy(alpha = 0.28f),
             shape = shape
         )
     ) {

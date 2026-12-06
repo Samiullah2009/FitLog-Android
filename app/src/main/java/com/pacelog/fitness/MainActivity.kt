@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
             val completedPlan2Days by viewModel.completedPlan2Days.collectAsState()
             val stopwatchState by viewModel.stopwatchState.collectAsState()
             val timerState by viewModel.timerState.collectAsState()
+            val clockSettings by viewModel.clockSettings.collectAsState()
             var route by remember { mutableStateOf<ScreenRoute>(ScreenRoute.Tab(NavTab.DASHBOARD)) }
             var journalMode by remember { mutableIntStateOf(0) } // 0 = History, 1 = Reports & PDF
             var selectedToolTab by remember { mutableStateOf(FitnessToolTab.PACE) }
@@ -238,6 +239,7 @@ class MainActivity : ComponentActivity() {
                                             StopwatchTimerScreen(
                                                 stopwatch = stopwatchState,
                                                 timer = timerState,
+                                                clockSettings = clockSettings,
                                                 onToggleStopwatch = { viewModel.toggleStopwatch() },
                                                 onLapStopwatch = { viewModel.lapStopwatch() },
                                                 onResetStopwatch = { viewModel.resetStopwatch() },
@@ -247,6 +249,11 @@ class MainActivity : ComponentActivity() {
                                                 onMarkTimerFinished = { viewModel.markTimerFinished() },
                                                 onDismissTimerAlert = { viewModel.dismissTimerAlert() },
                                                 onResetTimer = { viewModel.resetTimer() },
+                                                onSetClockTheme = { viewModel.setClockTheme(it) },
+                                                onSetSfxEnabled = { viewModel.setSfxEnabled(it) },
+                                                onSetCountdownBeep = { viewModel.setCountdownBeep(it) },
+                                                onSetAlarmSound = { s, p -> viewModel.setAlarmSound(s, p) },
+                                                onStopAlarmAudio = { viewModel.stopAlarmAudio() },
                                                 onBack = { route = ScreenRoute.Tab(r.returnToTab) }
                                             )
                                         }
@@ -393,6 +400,7 @@ class MainActivity : ComponentActivity() {
                                                 initialTool = selectedToolTab,
                                                 stopwatch = stopwatchState,
                                                 timer = timerState,
+                                                clockSettings = clockSettings,
                                                 onToggleStopwatch = { viewModel.toggleStopwatch() },
                                                 onLapStopwatch = { viewModel.lapStopwatch() },
                                                 onResetStopwatch = { viewModel.resetStopwatch() },
@@ -401,12 +409,18 @@ class MainActivity : ComponentActivity() {
                                                 onToggleTimer = { viewModel.toggleTimer() },
                                                 onMarkTimerFinished = { viewModel.markTimerFinished() },
                                                 onDismissTimerAlert = { viewModel.dismissTimerAlert() },
-                                                onResetTimer = { viewModel.resetTimer() }
+                                                onResetTimer = { viewModel.resetTimer() },
+                                                onSetClockTheme = { viewModel.setClockTheme(it) },
+                                                onSetSfxEnabled = { viewModel.setSfxEnabled(it) },
+                                                onSetCountdownBeep = { viewModel.setCountdownBeep(it) },
+                                                onSetAlarmSound = { s, p -> viewModel.setAlarmSound(s, p) },
+                                                onStopAlarmAudio = { viewModel.stopAlarmAudio() }
                                             )
                                             NavTab.PROFILE -> ProfileSettingsScreen(
                                                 account = activeAccount,
                                                 profiles = accountProfiles,
                                                 profile = activeProfile,
+                                                clockSettings = clockSettings,
                                                 onSwitchProfile = { viewModel.switchProfile(it) },
                                                 onCreateProfile = { n, d, w, h, s, g, a, done ->
                                                     viewModel.createAdditionalProfile(n, d, w, h, s, g, a, done)
@@ -420,6 +434,10 @@ class MainActivity : ComponentActivity() {
                                                 onSaveDetailedProfile = { viewModel.saveDetailedProfile(it) },
                                                 onSetTheme = { viewModel.setThemeMode(it) },
                                                 onSetDarkPalette = { viewModel.setDarkPalette(it) },
+                                                onSetClockTheme = { viewModel.setClockTheme(it) },
+                                                onSetSfxEnabled = { viewModel.setSfxEnabled(it) },
+                                                onSetCountdownBeep = { viewModel.setCountdownBeep(it) },
+                                                onSetAlarmSound = { s, p -> viewModel.setAlarmSound(s, p) },
                                                 onOpenBmiCalculator = {
                                                     selectedToolTab = FitnessToolTab.BMI
                                                     route = ScreenRoute.Tab(NavTab.TOOLS)
