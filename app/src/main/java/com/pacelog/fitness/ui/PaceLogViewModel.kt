@@ -1,0 +1,710 @@
+package com.pacelog.fitness.ui
+
+import android.app.Application
+import android.content.Context
+import android.os.SystemClock
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.pacelog.fitness.data.AccountEntity
+import com.pacelog.fitness.data.ActivityLevel
+import com.pacelog.fitness.data.BiologicalSex
+import com.pacelog.fitness.data.DarkPaletteStyle
+import com.pacelog.fitness.data.FitnessGoal
+import com.pacelog.fitness.data.PaceLogDatabase
+import com.pacelog.fitness.data.ThemeMode
+import com.pacelog.fitness.data.UserProfileEntity
+import com.pacelog.fitness.data.WorkoutEntity
+import com.pacelog.fitness.data.migrateLegacyWorkout
+import com.pacelog.fitness.domain.AccountSecurity
+import com.pacelog.fitness.domain.BackupExport
+import com.pacelog.fitness.domain.BackupPayload
+import com.pacelog.fitness.domain.DayTotals
+import com.pacelog.fitness.domain.FitnessCalculations
+import com.pacelog.fitness.domain.ReportPeriod
+import com.pacelog.fitness.domain.ReportSummary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+sealed interface ProfileUiState {
+    data object Loading : ProfileUiState
+    data object NeedsAuth : ProfileUiState
+    data object NeedsOnboarding : ProfileUiState
+    data class Ready(val profile: UserProfileEntity) : ProfileUiState
+}
+
+@Immutable
+data class WorkoutUiItem(
+    val workout: WorkoutEntity,
+    val totals: DayTotals,
+    val outdoorSummaryLine: String,
+    val gymSummaryLine: String
+)
+
+@Immutable
+data class StopwatchLap(
+    val lapNumber: Int,
+    val lapDurationMs: Long,
+    val totalElapsedMs: Long
+)
+
+@Immutable
+data class StopwatchState(
+    val isRunning: Boolean = false,
+    val baseElapsedMs: Long = 0L,
+    val startedAtRealtimeMs: Long = 0L,
+    val laps: List<StopwatchLap> = emptyList()
+) {
+    fun currentElapsedMs(nowRealtimeMs: Long = SystemClock.elapsedRealtime()): Long {
+        return if (isRunning) (baseElapsedMs + (nowRealtimeMs - startedAtRealtimeMs)).coerceAtLeast(0L)
+        else baseElapsedMs
+    }
+}
+
+@Immutable
+data class TimerState(
+    val isRunning: Boolean = false,
+    val presetDurationMs: Long = 90_000L,
+    val remainingAtPauseMs: Long = 90_000L,
+    val targetEndRealtimeMs: Long = 0L,
+    val finishedAlert: Boolean = false
+) {
+    fun currentRemainingMs(nowRealtimeMs: Long = SystemClock.elapsedRealtime()): Long {
+        return if (isRunning) (targetEndRealtimeMs - nowRealtimeMs).coerceAtLeast(0L)
+        else remainingAtPauseMs
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PaceLogViewModel(application: Application) : AndroidViewModel(application) {
+    private val prefs = application.getSharedPreferences("fitlog_prefs", Context.MODE_PRIVATE)
+    private val db = PaceLogDatabase.getInstance(application)
+    private val accountDao = db.accountDao()
+    private val profileDao = db.profileDao()
+    private val workoutDao = db.workoutDao()
+
+    private val _profileState = MutableStateFlow<ProfileUiState>(ProfileUiState.Loading)
+    val profileState: StateFlow<ProfileUiState> = _profileState.asStateFlow()
+
+    val accounts: StateFlow<List<AccountEntity>> = accountDao.observeAllAccounts()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val _activeAccountId = MutableStateFlow<String?>(null)
+    val activeAccount: StateFlow<AccountEntity?> = combine(accounts, _activeAccountId) { list, id ->
+        if (id == null) null else list.find { it.id == id }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+
+    val accountProfiles: StateFlow<List<UserProfileEntity>> = _activeAccountId
+        .flatMapLatest { accId ->
+            if (accId == null) flowOf(emptyList())
+            else profileDao.observeProfilesForAccount(accId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val _activeProfileId = MutableStateFlow<String?>(null)
+
+    private val activeWeightKgFlow = _profileState.map {
+        (it as? ProfileUiState.Ready)?.profile?.weightKg ?: 70.0
+    }
+
+    // WhileSubscribed(5000) stops background Flow recomputation when app is paused, saving battery & 1GB RAM
+    val workouts: StateFlow<List<WorkoutEntity>> = _activeProfileId
+        .flatMapLatest { pid ->
+            if (pid == null) flowOf(emptyList())
+            else workoutDao.observeWorkoutsForProfile(pid).map { list -> list.map { migrateLegacyWorkout(it) } }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val workoutUiItems: StateFlow<List<WorkoutUiItem>> = combine(workouts, activeWeightKgFlow) { list, weightKg ->
+        list.map { w ->
+            val t = FitnessCalculations.computeDayTotals(w, weightKg)
+            WorkoutUiItem(
+                workout = w,
+                totals = t,
+                outdoorSummaryLine = "${FitnessCalculations.formatCompactNumber(t.totalOutdoorDistanceKm, 2)} km outdoor",
+                gymSummaryLine = "${t.totalGymSets} sets · ${t.totalGymReps} reps"
+            )
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val weeklySummary: StateFlow<ReportSummary> = combine(workouts, activeWeightKgFlow) { list, weightKg ->
+        val (s, e) = FitnessCalculations.resolvePeriod(ReportPeriod.WEEKLY, "", "", LocalDate.now())
+        FitnessCalculations.computeReport(list, s, e, weightKg)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            FitnessCalculations.computeReport(
+                emptyList(),
+                LocalDate.now().minusDays(6).toString(),
+                LocalDate.now().toString(),
+                70.0
+            )
+        )
+
+    private val _completedPlanDays = MutableStateFlow<Set<Int>>(emptySet())
+    val completedPlanDays: StateFlow<Set<Int>> = _completedPlanDays.asStateFlow()
+
+    private val _completedPlan2Days = MutableStateFlow<Set<Int>>(emptySet())
+    val completedPlan2Days: StateFlow<Set<Int>> = _completedPlan2Days.asStateFlow()
+
+    // Zero-battery timestamp-based Stopwatch & Timer state
+    private val _stopwatchState = MutableStateFlow(StopwatchState())
+    val stopwatchState: StateFlow<StopwatchState> = _stopwatchState.asStateFlow()
+
+    private val _timerState = MutableStateFlow(TimerState())
+    val timerState: StateFlow<TimerState> = _timerState.asStateFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            migrateLegacySchedulePrefs()
+            bootstrapSession()
+        }
+    }
+
+    private fun migrateLegacySchedulePrefs() {
+        if (prefs.getBoolean(KEY_SCHED_MIGRATED, false)) return
+        val old1 = prefs.getStringSet(KEY_SCHEDULE_DONE, null)
+        val old2 = prefs.getStringSet(KEY_SCHEDULE2_DONE, null)
+        val editor = prefs.edit().putBoolean(KEY_SCHED_MIGRATED, true)
+        if (!old1.isNullOrEmpty() && !prefs.contains(scheduleKey(1, UserProfileEntity.DEFAULT_PROFILE_ID))) {
+            editor.putStringSet(scheduleKey(1, UserProfileEntity.DEFAULT_PROFILE_ID), old1)
+        }
+        if (!old2.isNullOrEmpty() && !prefs.contains(scheduleKey(2, UserProfileEntity.DEFAULT_PROFILE_ID))) {
+            editor.putStringSet(scheduleKey(2, UserProfileEntity.DEFAULT_PROFILE_ID), old2)
+        }
+        editor.apply()
+    }
+
+    private suspend fun bootstrapSession() {
+        var allAccounts = accountDao.getAllAccounts()
+
+        // Edge case: legacy shared-prefs profile exists when accounts table is empty
+        if (allAccounts.isEmpty()) {
+            val legacy = loadLegacyPrefsProfile()
+            if (legacy != null) {
+                val now = Instant.now().toString()
+                val acc = AccountEntity(
+                    id = UserProfileEntity.DEFAULT_ACCOUNT_ID,
+                    username = "athlete",
+                    displayName = "Primary Account",
+                    passwordHash = "",
+                    activeProfileId = legacy.id,
+                    createdAt = now,
+                    lastLoginAt = now
+                )
+                accountDao.upsertAccount(acc)
+                profileDao.upsertProfile(legacy)
+                allAccounts = listOf(acc)
+            }
+        }
+
+        if (allAccounts.isEmpty()) {
+            _profileState.value = ProfileUiState.NeedsAuth
+            return
+        }
+
+        val savedAccId = prefs.getString(KEY_ACTIVE_ACCOUNT_ID, null)
+        val unlocked = prefs.getBoolean(KEY_SESSION_UNLOCKED, true)
+        val candidate = savedAccId?.let { id -> allAccounts.find { it.id == id } }
+            ?: if (allAccounts.size == 1 && allAccounts.first().passwordHash.isBlank() && unlocked) allAccounts.first() else null
+
+        if (candidate == null || (!unlocked && candidate.passwordHash.isNotBlank())) {
+            _profileState.value = ProfileUiState.NeedsAuth
+            return
+        }
+
+        activateAccountInternal(candidate)
+    }
+
+    private suspend fun activateAccountInternal(account: AccountEntity) {
+        _activeAccountId.value = account.id
+        prefs.edit()
+            .putString(KEY_ACTIVE_ACCOUNT_ID, account.id)
+            .putBoolean(KEY_SESSION_UNLOCKED, true)
+            .apply()
+
+        val profiles = profileDao.getProfilesForAccount(account.id)
+        if (profiles.isEmpty()) {
+            _activeProfileId.value = null
+            _completedPlanDays.value = emptySet()
+            _completedPlan2Days.value = emptySet()
+            _profileState.value = ProfileUiState.NeedsOnboarding
+            return
+        }
+
+        val active = profiles.find { it.id == account.activeProfileId } ?: profiles.first()
+        if (active.id != account.activeProfileId) {
+            accountDao.updateActiveProfile(account.id, active.id)
+        }
+        _activeProfileId.value = active.id
+        _completedPlanDays.value = loadCompletedPlanDays(scheduleKey(1, active.id))
+        _completedPlan2Days.value = loadCompletedPlanDays(scheduleKey(2, active.id))
+        _profileState.value = ProfileUiState.Ready(active)
+    }
+
+    // --- Account & Auth Actions ---
+    fun registerAccount(
+        username: String,
+        displayName: String,
+        password: String,
+        onError: (String) -> Unit
+    ) {
+        val uErr = AccountSecurity.validateUsername(username)
+        if (uErr != null) {
+            onError(uErr)
+            return
+        }
+        val pErr = AccountSecurity.validatePassword(password)
+        if (pErr != null) {
+            onError(pErr)
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val cleanUser = username.trim()
+                if (accountDao.findByUsername(cleanUser) != null) {
+                    return@withContext Result.failure<AccountEntity>(
+                        IllegalStateException("Username '$cleanUser' already exists on this device.")
+                    )
+                }
+                val now = Instant.now().toString()
+                val acc = AccountEntity(
+                    id = UUID.randomUUID().toString(),
+                    username = cleanUser,
+                    displayName = displayName.trim().ifBlank { cleanUser },
+                    passwordHash = AccountSecurity.hashPassword(password),
+                    activeProfileId = "",
+                    createdAt = now,
+                    lastLoginAt = now
+                )
+                accountDao.upsertAccount(acc)
+                Result.success(acc)
+            }
+            result.onSuccess { acc ->
+                withContext(Dispatchers.IO) { activateAccountInternal(acc) }
+            }.onFailure { err ->
+                onError(err.message ?: "Unable to create account.")
+            }
+        }
+    }
+
+    fun loginAccount(username: String, password: String, onError: (String) -> Unit) {
+        if (username.isBlank()) {
+            onError("Enter your username.")
+            return
+        }
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                val acc = accountDao.findByUsername(username.trim())
+                if (acc == null) {
+                    Result.failure<AccountEntity>(IllegalStateException("Account not found."))
+                } else if (!AccountSecurity.verifyPassword(password, acc.passwordHash)) {
+                    Result.failure(IllegalArgumentException("Incorrect password."))
+                } else {
+                    accountDao.updateLastLogin(acc.id, Instant.now().toString())
+                    Result.success(acc)
+                }
+            }
+            found.onSuccess { acc ->
+                withContext(Dispatchers.IO) { activateAccountInternal(acc) }
+            }.onFailure { err ->
+                onError(err.message ?: "Sign-in failed.")
+            }
+        }
+    }
+
+    fun lockOrSwitchAccount() {
+        prefs.edit().putBoolean(KEY_SESSION_UNLOCKED, false).apply()
+        _activeAccountId.value = null
+        _activeProfileId.value = null
+        _profileState.value = ProfileUiState.NeedsAuth
+    }
+
+    fun setAccountPassword(newPassword: String, onError: (String) -> Unit, onSuccess: () -> Unit) {
+        val accId = _activeAccountId.value ?: return
+        val err = AccountSecurity.validatePassword(newPassword)
+        if (err != null) {
+            onError(err)
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val hash = AccountSecurity.hashPassword(newPassword)
+            accountDao.updatePasswordHash(accId, hash)
+            withContext(Dispatchers.Main) { onSuccess() }
+        }
+    }
+
+    // --- Profile Actions ---
+    fun completeOnboardingProfile(
+        profileName: String,
+        dob: String,
+        weightKg: Double,
+        heightCm: Double,
+        sex: BiologicalSex?,
+        fitnessGoal: FitnessGoal,
+        activityLevel: ActivityLevel
+    ) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val profileId = UUID.randomUUID().toString()
+            val entity = UserProfileEntity(
+                id = profileId,
+                accountId = accId,
+                profileName = profileName.trim().ifBlank { "Primary Profile" },
+                dateOfBirth = dob,
+                weightKg = weightKg,
+                heightCm = heightCm,
+                sex = sex,
+                fitnessGoal = fitnessGoal,
+                activityLevel = activityLevel,
+                themeMode = ThemeMode.DARK,
+                darkPalette = DarkPaletteStyle.OBSIDIAN_EMERALD,
+                updatedAt = Instant.now().toString()
+            )
+            profileDao.upsertProfile(entity)
+            accountDao.updateActiveProfile(accId, profileId)
+            _activeProfileId.value = profileId
+            _completedPlanDays.value = emptySet()
+            _completedPlan2Days.value = emptySet()
+            _profileState.value = ProfileUiState.Ready(entity)
+        }
+    }
+
+    fun createAdditionalProfile(
+        profileName: String,
+        dob: String,
+        weightKg: Double,
+        heightCm: Double,
+        sex: BiologicalSex?,
+        fitnessGoal: FitnessGoal,
+        activityLevel: ActivityLevel,
+        onCreated: () -> Unit = {}
+    ) {
+        val accId = _activeAccountId.value ?: return
+        val current = (_profileState.value as? ProfileUiState.Ready)?.profile
+        viewModelScope.launch(Dispatchers.IO) {
+            val profileId = UUID.randomUUID().toString()
+            val entity = UserProfileEntity(
+                id = profileId,
+                accountId = accId,
+                profileName = profileName.trim().ifBlank { "Athlete Profile" },
+                dateOfBirth = dob,
+                weightKg = weightKg,
+                heightCm = heightCm,
+                sex = sex,
+                fitnessGoal = fitnessGoal,
+                activityLevel = activityLevel,
+                themeMode = current?.themeMode ?: ThemeMode.DARK,
+                darkPalette = current?.darkPalette ?: DarkPaletteStyle.OBSIDIAN_EMERALD,
+                updatedAt = Instant.now().toString()
+            )
+            profileDao.upsertProfile(entity)
+            accountDao.updateActiveProfile(accId, profileId)
+            _activeProfileId.value = profileId
+            _completedPlanDays.value = loadCompletedPlanDays(scheduleKey(1, profileId))
+            _completedPlan2Days.value = loadCompletedPlanDays(scheduleKey(2, profileId))
+            _profileState.value = ProfileUiState.Ready(entity)
+            withContext(Dispatchers.Main) { onCreated() }
+        }
+    }
+
+    fun switchProfile(profileId: String) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val target = profileDao.getProfileById(profileId) ?: return@launch
+            accountDao.updateActiveProfile(accId, target.id)
+            _activeProfileId.value = target.id
+            _completedPlanDays.value = loadCompletedPlanDays(scheduleKey(1, target.id))
+            _completedPlan2Days.value = loadCompletedPlanDays(scheduleKey(2, target.id))
+            _profileState.value = ProfileUiState.Ready(target)
+        }
+    }
+
+    fun deleteProfile(profileId: String, onError: (String) -> Unit) {
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                val all = profileDao.getProfilesForAccount(accId)
+                if (all.size <= 1) {
+                    return@withContext Result.failure<UserProfileEntity>(
+                        IllegalStateException("Cannot delete the only remaining profile in this account.")
+                    )
+                }
+                workoutDao.deleteAllForProfile(profileId)
+                profileDao.deleteProfile(profileId)
+                val next = all.first { it.id != profileId }
+                accountDao.updateActiveProfile(accId, next.id)
+                Result.success(next)
+            }
+            res.onSuccess { next ->
+                _activeProfileId.value = next.id
+                _completedPlanDays.value = loadCompletedPlanDays(scheduleKey(1, next.id))
+                _completedPlan2Days.value = loadCompletedPlanDays(scheduleKey(2, next.id))
+                _profileState.value = ProfileUiState.Ready(next)
+            }.onFailure { err ->
+                onError(err.message ?: "Unable to delete profile.")
+            }
+        }
+    }
+
+    fun saveDetailedProfile(updated: UserProfileEntity) {
+        val clean = updated.copy(updatedAt = Instant.now().toString())
+        _profileState.value = ProfileUiState.Ready(clean)
+        viewModelScope.launch(Dispatchers.IO) {
+            profileDao.upsertProfile(clean)
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        val current = (_profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        saveDetailedProfile(current.copy(themeMode = mode))
+    }
+
+    fun setDarkPalette(palette: DarkPaletteStyle) {
+        val current = (_profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        saveDetailedProfile(current.copy(darkPalette = palette))
+    }
+
+    // --- Stopwatch controls (0% background CPU/battery) ---
+    fun toggleStopwatch() {
+        val cur = _stopwatchState.value
+        val now = SystemClock.elapsedRealtime()
+        _stopwatchState.value = if (cur.isRunning) {
+            cur.copy(
+                isRunning = false,
+                baseElapsedMs = cur.currentElapsedMs(now),
+                startedAtRealtimeMs = 0L
+            )
+        } else {
+            cur.copy(
+                isRunning = true,
+                startedAtRealtimeMs = now
+            )
+        }
+    }
+
+    fun lapStopwatch() {
+        val cur = _stopwatchState.value
+        val now = SystemClock.elapsedRealtime()
+        val total = cur.currentElapsedMs(now)
+        if (total <= 0L) return
+        val prevTotal = cur.laps.firstOrNull()?.totalElapsedMs ?: 0L
+        val split = (total - prevTotal).coerceAtLeast(0L)
+        val newLap = StopwatchLap(
+            lapNumber = cur.laps.size + 1,
+            lapDurationMs = split,
+            totalElapsedMs = total
+        )
+        _stopwatchState.value = cur.copy(laps = listOf(newLap) + cur.laps)
+    }
+
+    fun resetStopwatch() {
+        _stopwatchState.value = StopwatchState()
+    }
+
+    // --- Countdown Timer controls ---
+    fun selectTimerPreset(durationMs: Long) {
+        val clamped = durationMs.coerceIn(1_000L, 3_600_000L * 6)
+        _timerState.value = TimerState(
+            isRunning = false,
+            presetDurationMs = clamped,
+            remainingAtPauseMs = clamped,
+            targetEndRealtimeMs = 0L,
+            finishedAlert = false
+        )
+    }
+
+    fun adjustTimerSeconds(deltaSeconds: Int) {
+        val cur = _timerState.value
+        if (cur.isRunning) return
+        val next = (cur.remainingAtPauseMs + deltaSeconds * 1000L).coerceIn(5_000L, 3_600_000L * 6)
+        _timerState.value = cur.copy(
+            presetDurationMs = next,
+            remainingAtPauseMs = next,
+            finishedAlert = false
+        )
+    }
+
+    fun toggleTimer() {
+        val cur = _timerState.value
+        val now = SystemClock.elapsedRealtime()
+        if (cur.isRunning) {
+            val rem = cur.currentRemainingMs(now)
+            _timerState.value = cur.copy(
+                isRunning = false,
+                remainingAtPauseMs = rem,
+                targetEndRealtimeMs = 0L
+            )
+        } else {
+            val base = if (cur.remainingAtPauseMs <= 0L) cur.presetDurationMs else cur.remainingAtPauseMs
+            _timerState.value = cur.copy(
+                isRunning = true,
+                remainingAtPauseMs = base,
+                targetEndRealtimeMs = now + base,
+                finishedAlert = false
+            )
+        }
+    }
+
+    fun markTimerFinished() {
+        val cur = _timerState.value
+        if (!cur.isRunning) return
+        _timerState.value = cur.copy(
+            isRunning = false,
+            remainingAtPauseMs = 0L,
+            targetEndRealtimeMs = 0L,
+            finishedAlert = true
+        )
+    }
+
+    fun dismissTimerAlert() {
+        val cur = _timerState.value
+        _timerState.value = cur.copy(
+            remainingAtPauseMs = cur.presetDurationMs,
+            finishedAlert = false
+        )
+    }
+
+    fun resetTimer() {
+        val cur = _timerState.value
+        _timerState.value = TimerState(
+            isRunning = false,
+            presetDurationMs = cur.presetDurationMs,
+            remainingAtPauseMs = cur.presetDurationMs,
+            targetEndRealtimeMs = 0L,
+            finishedAlert = false
+        )
+    }
+
+    private fun loadLegacyPrefsProfile(): UserProfileEntity? {
+        if (!prefs.getBoolean(KEY_ONBOARDING_DONE, false)) return null
+        val dob = prefs.getString(KEY_DOB, null) ?: return null
+        val w = prefs.getFloat(KEY_WEIGHT, -1f).toDouble()
+        val h = prefs.getFloat(KEY_HEIGHT, -1f).toDouble()
+        if (w <= 0 || h <= 0) return null
+        val sexStr = prefs.getString(KEY_SEX, null)
+        val themeStr = prefs.getString(KEY_THEME, ThemeMode.DARK.name) ?: ThemeMode.DARK.name
+        return UserProfileEntity(
+            id = UserProfileEntity.DEFAULT_PROFILE_ID,
+            accountId = UserProfileEntity.DEFAULT_ACCOUNT_ID,
+            profileName = "Primary Profile",
+            dateOfBirth = dob,
+            weightKg = w,
+            heightCm = h,
+            sex = sexStr?.let { runCatching { BiologicalSex.valueOf(it) }.getOrNull() },
+            themeMode = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.DARK),
+            updatedAt = prefs.getString(KEY_UPDATED_AT, Instant.now().toString()) ?: Instant.now().toString()
+        )
+    }
+
+    private fun scheduleKey(planNum: Int, profileId: String): String =
+        if (planNum == 1) "schedule_done_$profileId" else "schedule2_done_$profileId"
+
+    private fun loadCompletedPlanDays(key: String): Set<Int> {
+        val raw = prefs.getStringSet(key, emptySet()) ?: emptySet()
+        return raw.mapNotNull { it.toIntOrNull() }.toSet()
+    }
+
+    fun togglePlanDay(day: Int) {
+        val pid = _activeProfileId.value ?: return
+        val next = _completedPlanDays.value.toMutableSet()
+        if (!next.add(day)) next.remove(day)
+        _completedPlanDays.value = next
+        prefs.edit().putStringSet(scheduleKey(1, pid), next.map { it.toString() }.toSet()).apply()
+    }
+
+    fun togglePlan2Day(day: Int) {
+        val pid = _activeProfileId.value ?: return
+        val next = _completedPlan2Days.value.toMutableSet()
+        if (!next.add(day)) next.remove(day)
+        _completedPlan2Days.value = next
+        prefs.edit().putStringSet(scheduleKey(2, pid), next.map { it.toString() }.toSet()).apply()
+    }
+
+    fun saveWorkout(workout: WorkoutEntity, onError: (String) -> Unit, onSaved: (WorkoutEntity) -> Unit) {
+        val pid = _activeProfileId.value ?: run {
+            onError("No active profile selected.")
+            return
+        }
+        val scoped = workout.copy(profileId = pid)
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                val existingAtDate = workoutDao.findByProfileAndDate(pid, scoped.date)
+                if (existingAtDate != null && existingAtDate.id != scoped.id) {
+                    return@withContext Result.failure<WorkoutEntity>(
+                        IllegalStateException("A workout already exists for ${scoped.date}. Edit that record instead.")
+                    )
+                }
+                workoutDao.saveAndReindex(scoped)
+                val reloaded = workoutDao.findByProfileAndDate(pid, scoped.date)?.let { migrateLegacyWorkout(it) } ?: scoped
+                Result.success(reloaded)
+            }
+            saved.onSuccess { onSaved(it) }.onFailure { onError(it.message ?: "Unable to save workout.") }
+        }
+    }
+
+    fun deleteWorkout(id: String) {
+        val pid = _activeProfileId.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            workoutDao.deleteAndReindex(pid, id)
+        }
+    }
+
+    fun restoreBackup(payload: BackupPayload) {
+        val pid = _activeProfileId.value ?: return
+        val accId = _activeAccountId.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            payload.profile?.let {
+                val clean = it.copy(id = pid, accountId = accId)
+                profileDao.upsertProfile(clean)
+                _profileState.value = ProfileUiState.Ready(clean)
+            }
+            workoutDao.replaceAllForProfileAndReindex(pid, payload.workouts)
+        }
+    }
+
+    fun exportJson(): String {
+        val prof = (_profileState.value as? ProfileUiState.Ready)?.profile
+        return BackupExport.exportJson(prof, workouts.value)
+    }
+
+    fun exportCsv(): String {
+        val wKg = (_profileState.value as? ProfileUiState.Ready)?.profile?.weightKg ?: 70.0
+        return BackupExport.exportCsv(workouts.value, wKg)
+    }
+
+    companion object {
+        private const val KEY_ONBOARDING_DONE = "onboarding_done"
+        private const val KEY_DOB = "profile_dob"
+        private const val KEY_WEIGHT = "profile_weight"
+        private const val KEY_HEIGHT = "profile_height"
+        private const val KEY_SEX = "profile_sex"
+        private const val KEY_THEME = "profile_theme"
+        private const val KEY_UPDATED_AT = "profile_updated_at"
+        private const val KEY_SCHEDULE_DONE = "schedule_done_days"
+        private const val KEY_SCHEDULE2_DONE = "schedule2_done_days"
+        private const val KEY_SCHED_MIGRATED = "schedule_migrated_v4"
+        private const val KEY_ACTIVE_ACCOUNT_ID = "active_account_id"
+        private const val KEY_SESSION_UNLOCKED = "session_unlocked"
+    }
+}
