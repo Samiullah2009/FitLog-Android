@@ -71,6 +71,7 @@ import com.pacelog.fitness.ui.StopwatchState
 import com.pacelog.fitness.ui.TimerState
 import com.pacelog.fitness.ui.components.FitLogIcons
 import com.pacelog.fitness.ui.components.GlassCard
+import com.pacelog.fitness.ui.components.SectionHeader
 import com.pacelog.fitness.ui.theme.FitColors
 import com.pacelog.fitness.ui.theme.LocalGlassPalette
 import kotlinx.coroutines.delay
@@ -170,6 +171,9 @@ fun ToolsHubScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                item(key = "section_tools_01") {
+                    SectionHeader("01 · Athlete Toolkit", trailing = "10 offline tools")
+                }
                 item(key = "deck_header") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

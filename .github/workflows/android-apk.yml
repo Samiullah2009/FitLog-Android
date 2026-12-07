@@ -62,22 +62,22 @@ jobs:
       - name: Prepare APK artifact
         run: |
           mkdir -p dist-apk
-          cp app/build/outputs/apk/release/*.apk dist-apk/StridePulse-v5.20.apk
-          ls -lh dist-apk/StridePulse-v5.20.apk
+          cp app/build/outputs/apk/release/*.apk dist-apk/StridePulse-v5.30.apk
+          ls -lh dist-apk/StridePulse-v5.30.apk
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: StridePulse-v5.20-APK
-          path: dist-apk/StridePulse-v5.20.apk
+          name: StridePulse-v5.30-APK
+          path: dist-apk/StridePulse-v5.30.apk
 
       - name: Publish APK Release
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v5.20.${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" dist-apk/StridePulse-v5.20.apk \
-            --title "StridePulse Android v5.20 ($TAG)" \
-            --notes "StridePulse v5.20 Update: Multiple selectable Tick-Tick sound options in both Stopwatch & Timer; Exclusive focused single-card screens across Tools Hub & Schedule (zero sibling cards above/below on scroll); Upgraded Outfit + Plus Jakarta Sans + JetBrains Mono offline typography; Elevated Prismatic Kinetic Chronograph loading screen; 1GB RAM & 1500mAh efficiency." || \
-          gh release upload "$TAG" dist-apk/StridePulse-v5.20.apk --clobber
+          TAG="v5.30.${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" dist-apk/StridePulse-v5.30.apk \
+            --title "StridePulse Android v5.30 ($TAG)" \
+            --notes "StridePulse v5.30 Update: Next-level Day & Exercise Studio (quick date cards + native calendar picker, live chronological Day # with 1-tap duplicate collision jump, 1-tap Quick-Start templates, session filter tabs, outdoor quick-increments + live pace & burn, 16-exercise categorized gym library with tactile rep/hold steppers), plus clean numbered sections across every screen." || \
+          gh release upload "$TAG" dist-apk/StridePulse-v5.30.apk --clobber

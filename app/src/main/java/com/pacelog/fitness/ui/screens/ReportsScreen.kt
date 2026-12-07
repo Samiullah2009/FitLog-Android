@@ -51,6 +51,7 @@ import com.pacelog.fitness.domain.ReportSummary
 import com.pacelog.fitness.ui.components.CalorieRangeRow
 import com.pacelog.fitness.ui.components.GlassCard
 import com.pacelog.fitness.ui.components.GlassStatTile
+import com.pacelog.fitness.ui.components.SectionHeader
 import com.pacelog.fitness.ui.components.SimpleTrendCanvas
 import com.pacelog.fitness.ui.components.TrendPoint
 import com.pacelog.fitness.ui.theme.FitColors
@@ -172,6 +173,9 @@ fun ReportsScreen(
         contentPadding = embeddedHeaderPadding,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item(key = "section_rep_01", contentType = "section_label") {
+            SectionHeader("01 · Performance Reports", trailing = profile.profileName)
+        }
         item(key = "header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -241,6 +245,9 @@ fun ReportsScreen(
             }
         }
 
+        item(key = "section_rep_02", contentType = "section_label") {
+            SectionHeader("02 · Report Window", trailing = period.label)
+        }
         item(key = "period_chips", contentType = "filters") {
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -291,6 +298,9 @@ fun ReportsScreen(
 
         bundle?.let { b ->
             val report = b.summary
+            item(key = "section_rep_03", contentType = "section_label") {
+                SectionHeader("03 · Burn & Session Breakdown", trailing = "${report.recordedDays}/${report.calendarDays} days")
+            }
             item(key = "summary_card", contentType = "summary") {
                 GlassCard {
                     Row(
@@ -347,6 +357,9 @@ fun ReportsScreen(
                 }
             }
 
+            item(key = "section_rep_04", contentType = "section_label") {
+                SectionHeader("04 · Visual Progression")
+            }
             item(key = "chart_calories", contentType = "chart") {
                 SimpleTrendCanvas("Active Calorie Burn Trend", "kcal", b.caloriePoints, accentColor = FitColors.AmberGym)
             }

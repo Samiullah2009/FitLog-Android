@@ -46,6 +46,7 @@ import com.pacelog.fitness.ui.components.FitLogIcons
 import com.pacelog.fitness.ui.components.GlassCard
 import com.pacelog.fitness.ui.components.GlassHeroCard
 import com.pacelog.fitness.ui.components.GlassStatTile
+import com.pacelog.fitness.ui.components.SectionHeader
 import com.pacelog.fitness.ui.theme.FitColors
 import com.pacelog.fitness.ui.theme.LocalGlassPalette
 import com.pacelog.fitness.ui.theme.LocalIsDarkTheme
@@ -125,7 +126,10 @@ fun DashboardScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Today Hero Card
+        // 01 · Today Overview Hero Card
+        item(key = "section_today_header", contentType = "section_label") {
+            SectionHeader("01 · Today Overview", trailing = "${profile.profileName} · $todayStr")
+        }
         item(key = "hero", contentType = "hero") {
             GlassHeroCard {
                 Row(
@@ -223,7 +227,10 @@ fun DashboardScreen(
             }
         }
 
-        // 2. Athlete Tools Card Deck (2-column Selectable Tool Cards — Zero Pill Buttons)
+        // 02 · Athlete Tools Card Deck
+        item(key = "section_tools_label", contentType = "section_label") {
+            SectionHeader("02 · Athlete Tools Deck (10)", trailing = if (isClockActive) "Clock Active" else "Tap card")
+        }
         item(key = "tools_deck_header", contentType = "section_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -332,7 +339,10 @@ fun DashboardScreen(
             }
         }
 
-        // 3. Personal Records Vault
+        // 03 · Personal Records Vault
+        item(key = "section_pr_label", contentType = "section_label") {
+            SectionHeader("03 · Personal Records & Consistency", trailing = "${prs.currentStreakDays}d streak")
+        }
         item(key = "pr_vault", contentType = "card") {
             GlassCard {
                 Row(
@@ -481,7 +491,10 @@ fun DashboardScreen(
             }
         }
 
-        // 5. Today's Schedule Preview Card
+        // 04 · Today's Schedule Preview Card
+        item(key = "section_sched_label", contentType = "section_label") {
+            SectionHeader("04 · Today's Training Plan")
+        }
         item(key = "schedule_preview", contentType = "card") {
             GlassCard(onClick = onOpenSchedule) {
                 Row(
@@ -528,7 +541,10 @@ fun DashboardScreen(
             }
         }
 
-        // 6. 7-Day Progress Glass Card
+        // 05 · 7-Day Progress Glass Card
+        item(key = "section_progress_label", contentType = "section_label") {
+            SectionHeader("05 · Weekly Progress & Recent Days")
+        }
         item(key = "weekly_progress", contentType = "card") {
             val totalWalkJogRunM = (weeklySummary.totalWalkingDistanceM + weeklySummary.totalJoggingDistanceM + weeklySummary.totalRunningDistanceM).roundToInt()
             val totalPushups = weeklySummary.totalInclinedPushups + weeklySummary.totalKneePushups

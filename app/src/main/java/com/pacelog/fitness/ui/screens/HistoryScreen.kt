@@ -39,6 +39,7 @@ import com.pacelog.fitness.domain.PdfReportGenerator
 import com.pacelog.fitness.domain.PdfSaveResult
 import com.pacelog.fitness.ui.WorkoutUiItem
 import com.pacelog.fitness.ui.components.GlassCard
+import com.pacelog.fitness.ui.components.SectionHeader
 import com.pacelog.fitness.ui.theme.FitColors
 import com.pacelog.fitness.ui.theme.LocalGlassPalette
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +83,9 @@ fun HistoryScreen(
         contentPadding = embeddedHeaderPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item(key = "section_hist_01", contentType = "section_label") {
+            SectionHeader("01 · Workout Journal", trailing = "${workoutItems.size} logged")
+        }
         item(key = "header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -139,6 +143,9 @@ fun HistoryScreen(
 
         // Scrollable Card-Based Day Selector Strip
         if (sortedNewest.isNotEmpty()) {
+            item(key = "section_hist_02", contentType = "section_label") {
+                SectionHeader("02 · Filter & Day Quick-Jump", trailing = "${filtered.size} shown")
+            }
             item(key = "day_cards_strip", contentType = "day_strip") {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -190,6 +197,9 @@ fun HistoryScreen(
             )
         }
 
+        item(key = "section_hist_03", contentType = "section_label") {
+            SectionHeader("03 · Recorded Days (${filtered.size})", trailing = "Tap card to open")
+        }
         if (filtered.isEmpty()) {
             item(key = "empty", contentType = "empty") {
                 GlassCard {

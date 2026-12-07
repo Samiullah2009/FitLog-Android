@@ -76,6 +76,7 @@ import com.pacelog.fitness.ui.ClockSettingsState
 import com.pacelog.fitness.ui.components.FitLogIcons
 import com.pacelog.fitness.ui.components.GlassCard
 import com.pacelog.fitness.ui.components.GlassHeroCard
+import com.pacelog.fitness.ui.components.SectionHeader
 import com.pacelog.fitness.ui.theme.FitColors
 import com.pacelog.fitness.ui.theme.LocalGlassPalette
 import com.pacelog.fitness.ui.theme.darkPreviewSwatches
@@ -243,6 +244,7 @@ fun ProfileSettingsScreen(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        SectionHeader("01 · Athlete Workspace", trailing = activeSection.label)
         // Strict Top Header + Clean 3-Section Switcher (Biometrics / Account / Settings)
         Row(
             modifier = Modifier.fillMaxWidth(),

@@ -279,10 +279,15 @@ class MainActivity : ComponentActivity() {
                                                 isDay1Setup = r.isDay1,
                                                 isMissedDay = r.isMissed,
                                                 nextDayNumber = nextDayNum,
+                                                allWorkouts = workouts,
+                                                weightKg = activeProfile.weightKg,
                                                 onSave = { entity, onError ->
                                                     viewModel.saveWorkout(entity, onError) { saved ->
                                                         route = ScreenRoute.Summary(saved.id)
                                                     }
+                                                },
+                                                onSwitchToWorkout = { targetId ->
+                                                    route = ScreenRoute.Logger(targetId, isDay1 = false, isMissed = false)
                                                 },
                                                 onCancel = {
                                                     route = existing?.let { ScreenRoute.Summary(it.id) }

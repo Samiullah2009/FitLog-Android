@@ -48,6 +48,7 @@ import com.pacelog.fitness.domain.PdfSaveResult
 import com.pacelog.fitness.ui.components.CalorieRangeRow
 import com.pacelog.fitness.ui.components.GlassCard
 import com.pacelog.fitness.ui.components.GlassHeroCard
+import com.pacelog.fitness.ui.components.SectionHeader
 import com.pacelog.fitness.ui.theme.FitColors
 import com.pacelog.fitness.ui.theme.LocalGlassPalette
 import com.pacelog.fitness.ui.theme.LocalIsDarkTheme
@@ -218,6 +219,9 @@ fun WorkoutSummaryScreen(
             }
         }
 
+        item(key = "section_sum_01", contentType = "section_label") {
+            SectionHeader("01 · Daily Overview & Energy Burn", trailing = profile.profileName)
+        }
         item(key = "day_hero", contentType = "hero") {
             GlassHeroCard {
                 Text(
@@ -255,6 +259,9 @@ fun WorkoutSummaryScreen(
             }
         }
 
+        item(key = "section_sum_02", contentType = "section_label") {
+            SectionHeader("02 · Session Breakdown", trailing = "Outdoor + Gym")
+        }
         item(key = "outdoor_summary", contentType = "card") {
             GlassCard {
                 Row(

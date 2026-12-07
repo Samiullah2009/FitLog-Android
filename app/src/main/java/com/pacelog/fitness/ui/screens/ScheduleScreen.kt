@@ -51,6 +51,7 @@ import com.pacelog.fitness.domain.PlanCategory
 import com.pacelog.fitness.domain.ScheduleData
 import com.pacelog.fitness.domain.ScheduleDayPlan
 import com.pacelog.fitness.ui.components.FitLogIcons
+import com.pacelog.fitness.ui.components.SectionHeader
 import com.pacelog.fitness.ui.theme.FitColors
 import com.pacelog.fitness.ui.theme.LocalGlassPalette
 import com.pacelog.fitness.ui.theme.LocalIsDarkTheme
@@ -247,6 +248,9 @@ fun ScheduleScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Card-Based Schedule Plan Switcher + Stopwatch Card
+        item(key = "section_sched_01", contentType = "section_label") {
+            SectionHeader("01 · Training Plans & Clock", trailing = "Tap card")
+        }
         item(key = "schedule_switcher", contentType = "switcher") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -346,6 +350,9 @@ fun ScheduleScreen(
         }
 
         if (activeSchedule == 2) {
+            item(key = "section_sched2_02", contentType = "section_label") {
+                SectionHeader("02 · Plan #2 Overview & Guides")
+            }
             item(key = "header2", contentType = "hero") {
                 Card(
                     shape = RoundedCornerShape(20.dp),
@@ -527,6 +534,9 @@ fun ScheduleScreen(
             }
 
             // Card-Based Phase Filter (Schedule #2)
+            item(key = "section_sched2_03", contentType = "section_label") {
+                SectionHeader("03 · Phase Filter & Day Quick-Jump")
+            }
             item(key = "phase2_filters", contentType = "filters") {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -596,6 +606,9 @@ fun ScheduleScreen(
                 }
             }
 
+            item(key = "section_sched2_04", contentType = "section_label") {
+                SectionHeader("04 · Routine Day Cards (${visibleDays2.size})", trailing = "Tap card to focus")
+            }
             items(visibleDays2, key = { "s2_${it.day}" }, contentType = { "day_card" }) { item ->
                 ScheduleDayCard(
                     item = item,
@@ -607,6 +620,9 @@ fun ScheduleScreen(
                 )
             }
         } else {
+            item(key = "section_sched1_02", contentType = "section_label") {
+                SectionHeader("02 · Plan #1 Overview & Benchmarks")
+            }
             item(key = "header", contentType = "hero") {
                 Card(
                     shape = RoundedCornerShape(20.dp),
@@ -756,6 +772,9 @@ fun ScheduleScreen(
             }
 
             // Card-Based Phase Filter (Schedule #1)
+            item(key = "section_sched1_03", contentType = "section_label") {
+                SectionHeader("03 · Phase Filter & Day Quick-Jump")
+            }
             item(key = "phase_filters", contentType = "filters") {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -827,6 +846,9 @@ fun ScheduleScreen(
                 }
             }
 
+            item(key = "section_sched1_04", contentType = "section_label") {
+                SectionHeader("04 · Routine Day Cards (${visibleDays.size})", trailing = "Tap card to focus")
+            }
             items(visibleDays, key = { "s1_${it.day}" }, contentType = { "day_card" }) { item ->
                 ScheduleDayCard(
                     item = item,
