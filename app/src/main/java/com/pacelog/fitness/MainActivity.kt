@@ -14,7 +14,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,10 +29,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +40,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -345,16 +348,42 @@ class MainActivity : ComponentActivity() {
                                                         .padding(horizontal = 16.dp, vertical = 10.dp),
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    FilterChip(
-                                                        selected = journalMode == 0,
-                                                        onClick = { journalMode = 0 },
-                                                        label = { Text("History", maxLines = 1, softWrap = false) }
-                                                    )
-                                                    FilterChip(
-                                                        selected = journalMode == 1,
-                                                        onClick = { journalMode = 1 },
-                                                        label = { Text("Reports & PDF", maxLines = 1, softWrap = false) }
-                                                    )
+                                                    listOf(
+                                                        Triple(0, "History", FitLogIcons.History),
+                                                        Triple(1, "Reports & PDF", FitLogIcons.BarChart)
+                                                    ).forEach { (idx, title, ic) ->
+                                                        val sel = journalMode == idx
+                                                        Surface(
+                                                            shape = RoundedCornerShape(14.dp),
+                                                            color = if (sel) glass.accentSoftBg else glass.innerWellBg,
+                                                            border = BorderStroke(
+                                                                if (sel) 1.5.dp else 1.dp,
+                                                                if (sel) glass.accentColor else MaterialTheme.colorScheme.outline
+                                                            ),
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .clickable { journalMode = idx }
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = ic,
+                                                                    contentDescription = title,
+                                                                    tint = if (sel) glass.accentColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                                                )
+                                                                Text(
+                                                                    title,
+                                                                    style = MaterialTheme.typography.labelLarge,
+                                                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                                                    color = if (sel) glass.accentColor else MaterialTheme.colorScheme.onSurface,
+                                                                    maxLines = 1,
+                                                                    softWrap = false
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                                                 AnimatedContent(
@@ -397,6 +426,7 @@ class MainActivity : ComponentActivity() {
                                             )
                                             NavTab.TOOLS -> ToolsHubScreen(
                                                 profile = activeProfile,
+                                                workouts = workouts,
                                                 initialTool = selectedToolTab,
                                                 stopwatch = stopwatchState,
                                                 timer = timerState,

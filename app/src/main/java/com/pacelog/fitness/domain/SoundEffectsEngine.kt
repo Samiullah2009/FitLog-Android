@@ -36,7 +36,9 @@ enum class SfxKind {
     PAUSE,
     LAP,
     RESET,
-    COUNTDOWN_PIP
+    COUNTDOWN_PIP,
+    CADENCE_BEAT,
+    CADENCE_ACCENT
 }
 
 private data class ToneNote(
@@ -85,9 +87,16 @@ object SoundEffectsEngine {
             SfxKind.COUNTDOWN_PIP -> listOf(
                 ToneNote(0.0, 0.085, 880.0, amp = 0.34)
             )
+            SfxKind.CADENCE_BEAT -> listOf(
+                ToneNote(0.0, 0.032, 920.0, amp = 0.22)
+            )
+            SfxKind.CADENCE_ACCENT -> listOf(
+                ToneNote(0.0, 0.048, 1380.0, amp = 0.34, harmonic2 = 0.14)
+            )
         }
+        val dur = if (kind == SfxKind.CADENCE_BEAT || kind == SfxKind.CADENCE_ACCENT) 0.07 else 0.24
         scope.launch {
-            val pcm = renderNotes(notes, totalSec = 0.24)
+            val pcm = renderNotes(notes, totalSec = dur)
             playPcmOneShot(pcm, isAlarm = false)
         }
     }

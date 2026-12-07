@@ -591,4 +591,150 @@ object FitnessCalculations {
             filteredWorkouts = filtered
         )
     }
+
+    @Immutable
+    data class PersonalRecordBadge(
+        val label: String,
+        val dayNumber: Int,
+        val date: String,
+        val numericValue: Double
+    )
+
+    @Immutable
+    data class PersonalRecordsSummary(
+        val totalWorkouts: Int,
+        val currentStreakDays: Int,
+        val longestStreakDays: Int,
+        val bestBurnDay: PersonalRecordBadge?,
+        val longestRunDay: PersonalRecordBadge?,
+        val fastestRunPace: PersonalRecordBadge?,
+        val bestCyclingDay: PersonalRecordBadge?,
+        val maxPushupsDay: PersonalRecordBadge?,
+        val longestPlankDay: PersonalRecordBadge?,
+        val longestDeadHangDay: PersonalRecordBadge?
+    )
+
+    @Immutable
+    data class HeatmapDayCell(
+        val date: String,
+        val dayOfMonth: String,
+        val shortWeekday: String,
+        val workout: WorkoutEntity?,
+        val burnMaxKcal: Int,
+        val outdoorKm: Double,
+        val intensity: Int
+    )
+
+    fun computePersonalRecords(
+        allWorkouts: List<WorkoutEntity>,
+        weightKg: Double = 70.0,
+        today: LocalDate = LocalDate.now()
+    ): PersonalRecordsSummary {
+        val sorted = allWorkouts.map { migrateLegacyWorkout(it) }.sortedBy { it.date }
+        var bestBurn: PersonalRecordBadge? = null
+        var longestRun: PersonalRecordBadge? = null
+        var fastestPace: PersonalRecordBadge? = null
+        var bestCycle: PersonalRecordBadge? = null
+        var maxPushups: PersonalRecordBadge? = null
+        var longestPlank: PersonalRecordBadge? = null
+        var longestHang: PersonalRecordBadge? = null
+
+        val activeDates = HashSet<LocalDate>()
+
+        for (w in sorted) {
+            val t = computeDayTotals(w, weightKg)
+            if (t.outdoorEntriesCount > 0 || t.gymEntriesCount > 0) {
+                runCatching { LocalDate.parse(w.date) }.getOrNull()?.let { activeDates.add(it) }
+            }
+            val calMax = t.totalCalories.maxKcal
+            if (calMax > 0 && (bestBurn == null || calMax > bestBurn.numericValue)) {
+                bestBurn = PersonalRecordBadge("${t.totalCalories.minKcal}–$calMax kcal", w.dayNumber, w.date, calMax.toDouble())
+            }
+            if (t.runningDistanceM > 0.0 && (longestRun == null || t.runningDistanceM > longestRun.numericValue)) {
+                longestRun = PersonalRecordBadge("${"%.2f".format(Locale.US, t.runningDistanceM / 1000.0)} km", w.dayNumber, w.date, t.runningDistanceM)
+            }
+            val rPace = t.runningPaceMinPerKm
+            if (rPace != null && t.runningDistanceM >= 400.0 && (fastestPace == null || rPace < fastestPace.numericValue)) {
+                fastestPace = PersonalRecordBadge(formatPace(rPace), w.dayNumber, w.date, rPace)
+            }
+            if (t.cyclingKm > 0.0 && (bestCycle == null || t.cyclingKm > bestCycle.numericValue)) {
+                bestCycle = PersonalRecordBadge("${"%.2f".format(Locale.US, t.cyclingKm)} km", w.dayNumber, w.date, t.cyclingKm)
+            }
+            if (t.totalPushups > 0 && (maxPushups == null || t.totalPushups > maxPushups.numericValue)) {
+                maxPushups = PersonalRecordBadge("${t.totalPushups} reps", w.dayNumber, w.date, t.totalPushups.toDouble())
+            }
+            if (t.plankSeconds > 0 && (longestPlank == null || t.plankSeconds > longestPlank.numericValue)) {
+                longestPlank = PersonalRecordBadge(formatDurationSeconds(t.plankSeconds), w.dayNumber, w.date, t.plankSeconds.toDouble())
+            }
+            val hangMax = maxOf(t.normalHangSeconds, t.wideHangSeconds)
+            if (hangMax > 0 && (longestHang == null || hangMax > longestHang.numericValue)) {
+                longestHang = PersonalRecordBadge(formatDurationSeconds(hangMax), w.dayNumber, w.date, hangMax.toDouble())
+            }
+        }
+
+        var currentStreak = 0
+        var cursor = if (activeDates.contains(today)) today else today.minusDays(1)
+        var guard = 0
+        while (activeDates.contains(cursor) && guard < 3650) {
+            currentStreak++
+            cursor = cursor.minusDays(1)
+            guard++
+        }
+
+        var longestStreak = currentStreak
+        var run = 0
+        var prev: LocalDate? = null
+        for (d in activeDates.sorted()) {
+            run = if (prev != null && prev.plusDays(1) == d) run + 1 else 1
+            if (run > longestStreak) longestStreak = run
+            prev = d
+        }
+
+        return PersonalRecordsSummary(
+            totalWorkouts = sorted.size,
+            currentStreakDays = currentStreak,
+            longestStreakDays = longestStreak,
+            bestBurnDay = bestBurn,
+            longestRunDay = longestRun,
+            fastestRunPace = fastestPace,
+            bestCyclingDay = bestCycle,
+            maxPushupsDay = maxPushups,
+            longestPlankDay = longestPlank,
+            longestDeadHangDay = longestHang
+        )
+    }
+
+    fun computeConsistencyHeatmap(
+        allWorkouts: List<WorkoutEntity>,
+        weightKg: Double = 70.0,
+        daysCount: Int = 28,
+        today: LocalDate = LocalDate.now()
+    ): List<HeatmapDayCell> {
+        val byDate = allWorkouts.associateBy { it.date }
+        val result = ArrayList<HeatmapDayCell>(daysCount)
+        for (i in (daysCount - 1) downTo 0) {
+            val d = today.minusDays(i.toLong())
+            val key = d.toString()
+            val w = byDate[key]
+            val weekday = d.dayOfWeek.name.take(1)
+            val dom = "%02d".format(Locale.US, d.dayOfMonth)
+            if (w == null) {
+                result.add(HeatmapDayCell(key, dom, weekday, null, 0, 0.0, 0))
+            } else {
+                val t = computeDayTotals(w, weightKg)
+                val burn = t.totalCalories.maxKcal
+                val active = t.outdoorEntriesCount > 0 || t.gymEntriesCount > 0
+                val intensity = when {
+                    !active -> 0
+                    burn >= 450 -> 4
+                    burn >= 280 -> 3
+                    burn >= 140 -> 2
+                    else -> 1
+                }
+                result.add(HeatmapDayCell(key, dom, weekday, w, burn, t.totalOutdoorDistanceKm, intensity))
+            }
+        }
+        return result
+    }
 }
+

@@ -471,4 +471,127 @@ object FitnessTools {
             sodiumMg = sodium
         )
     }
+
+    @Immutable
+    data class TrainingReadinessResult(
+        val acuteLoad7d: Int,
+        val chronicWeeklyLoad28d: Int,
+        val acwrRatio: Double,
+        val acwrZone: String,
+        val readinessScore: Int,
+        val recoveryLabel: String,
+        val recommendation: String
+    )
+
+    fun computeTrainingReadiness(
+        workouts: List<com.pacelog.fitness.data.WorkoutEntity>,
+        weightKg: Double,
+        restingHrBpm: Int,
+        baselineHrBpm: Int,
+        sleepHours: Double,
+        sorenessLevel: Int,
+        today: java.time.LocalDate = java.time.LocalDate.now()
+    ): TrainingReadinessResult {
+        val start7 = today.minusDays(6).toString()
+        val start28 = today.minusDays(27).toString()
+        val endStr = today.toString()
+
+        var acute7 = 0
+        var load28 = 0
+        for (w in workouts) {
+            if (w.date < start28 || w.date > endStr) continue
+            val t = FitnessCalculations.computeDayTotals(w, weightKg)
+            val dayLoad = (t.totalOutdoorDistanceKm * 12.0 + t.totalPushups * 0.45 + t.totalGymSets * 3.5).roundToInt()
+            load28 += dayLoad
+            if (w.date >= start7) acute7 += dayLoad
+        }
+
+        val chronicWeekly = (load28 / 4.0).roundToInt().coerceAtLeast(10)
+        val rawRatio = if (load28 > 0) acute7.toDouble() / chronicWeekly.toDouble() else 1.0
+        val acwrRatio = ((rawRatio.coerceIn(0.2, 2.5)) * 100.0).roundToInt() / 100.0
+
+        val acwrZone = when {
+            acwrRatio < 0.75 -> "Under-trained"
+            acwrRatio <= 1.30 -> "Optimal Sweet Spot"
+            acwrRatio <= 1.55 -> "High Build"
+            else -> "Overreaching"
+        }
+
+        val hrDiff = (restingHrBpm - baselineHrBpm).coerceAtLeast(0)
+        val sleepBonus = ((sleepHours - 7.0) * 6.0).coerceIn(-18.0, 12.0)
+        val sorenessPenalty = ((sorenessLevel - 1) * 7.0).coerceAtLeast(0.0)
+        val acwrPenalty = when {
+            acwrRatio > 1.50 -> 20.0
+            acwrRatio > 1.30 -> 8.0
+            acwrRatio < 0.65 -> 6.0
+            else -> 0.0
+        }
+
+        val readinessScore = (86.0 + sleepBonus - sorenessPenalty - hrDiff * 1.8 - acwrPenalty)
+            .roundToInt()
+            .coerceIn(18, 100)
+
+        val recoveryLabel = when {
+            readinessScore >= 80 -> "Prime · Green Light"
+            readinessScore >= 60 -> "Moderate · Controlled"
+            else -> "Fatigued · Prioritize Rest"
+        }
+
+        val recommendation = when {
+            readinessScore >= 80 -> "Clears target 1.6 km pace repeats or HIIT work with full recovery margin."
+            readinessScore >= 60 -> "Hold aerobic base pace (3:2 breathing) and skip max-effort sprints today."
+            else -> "Schedule active recovery walk, calf mobility, extra hydration, and 8+ hours sleep."
+        }
+
+        return TrainingReadinessResult(
+            acuteLoad7d = acute7,
+            chronicWeeklyLoad28d = chronicWeekly,
+            acwrRatio = acwrRatio,
+            acwrZone = acwrZone,
+            readinessScore = readinessScore,
+            recoveryLabel = recoveryLabel,
+            recommendation = recommendation
+        )
+    }
+
+    @Immutable
+    data class CadenceAnalysisResult(
+        val spm: Int,
+        val strideLengthCm: Int,
+        val speedKmh: Double,
+        val paceSecPerKm: Double,
+        val lap400mSec: Double,
+        val time1600mSec: Double,
+        val passes1600mCutoff: Boolean,
+        val stepIntervalMs: Long,
+        val breath32CycleSec: Double,
+        val breath21CycleSec: Double
+    )
+
+    fun computeCadenceAnalysis(spm: Int, strideLengthCm: Int): CadenceAnalysisResult {
+        val safeSpm = spm.coerceIn(120, 220)
+        val safeStride = strideLengthCm.coerceIn(50, 190)
+        val speedMPerMin = safeSpm * (safeStride / 100.0)
+        val speedKmh = ((speedMPerMin * 60.0 / 1000.0) * 100.0).roundToInt() / 100.0
+        val paceSecPerKm = 60_000.0 / speedMPerMin.coerceAtLeast(1.0)
+        val lap400 = paceSecPerKm * 0.4
+        val time1600 = paceSecPerKm * 1.6
+        val intervalMs = (60_000.0 / safeSpm).roundToInt().toLong()
+        val breath32 = ((5.0 * 60.0 / safeSpm) * 10.0).roundToInt() / 10.0
+        val breath21 = ((3.0 * 60.0 / safeSpm) * 10.0).roundToInt() / 10.0
+
+        return CadenceAnalysisResult(
+            spm = safeSpm,
+            strideLengthCm = safeStride,
+            speedKmh = speedKmh,
+            paceSecPerKm = paceSecPerKm,
+            lap400mSec = lap400,
+            time1600mSec = time1600,
+            passes1600mCutoff = time1600 <= 479.5,
+            stepIntervalMs = intervalMs,
+            breath32CycleSec = breath32,
+            breath21CycleSec = breath21
+        )
+    }
 }
+

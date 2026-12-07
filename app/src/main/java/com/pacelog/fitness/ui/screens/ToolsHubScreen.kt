@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -18,21 +19,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,40 +49,78 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pacelog.fitness.data.ActivityLevel
 import com.pacelog.fitness.data.BiologicalSex
 import com.pacelog.fitness.data.UserProfileEntity
+import com.pacelog.fitness.data.WorkoutEntity
 import com.pacelog.fitness.domain.AlarmSoundId
 import com.pacelog.fitness.domain.CalorieGoalMode
 import com.pacelog.fitness.domain.ClockThemeStyle
 import com.pacelog.fitness.domain.FitnessTools
+import com.pacelog.fitness.domain.SfxKind
+import com.pacelog.fitness.domain.SoundEffectsEngine
 import com.pacelog.fitness.ui.ClockSettingsState
 import com.pacelog.fitness.ui.StopwatchState
 import com.pacelog.fitness.ui.TimerState
+import com.pacelog.fitness.ui.components.FitLogIcons
 import com.pacelog.fitness.ui.components.GlassCard
 import com.pacelog.fitness.ui.theme.FitColors
 import com.pacelog.fitness.ui.theme.LocalGlassPalette
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
-enum class FitnessToolTab(val label: String) {
-    PACE("Pace & Splits"),
-    TIMER("Stopwatch"),
-    HIIT("HIIT Builder"),
-    BMI("BMI Calc"),
-    MACROS("Calories & Macros"),
-    ZONES("HR & 1RM"),
-    VO2("VO2 Max"),
-    HYDRATION("Body & Sweat")
+enum class FitnessToolTab(val label: String, val tagline: String) {
+    PACE("Pace & Splits", "400m & 1.6km"),
+    TIMER("Stopwatch", "3 dials · 8 alarms"),
+    CADENCE("Cadence Pacer", "SPM + 3:2 breath"),
+    READINESS("Readiness ACWR", "7d vs 28d load"),
+    HIIT("HIIT Builder", "Rounds & burn"),
+    BMI("BMI Calc", "WHO & Asian"),
+    MACROS("Macros & TDEE", "Daily nutrition"),
+    ZONES("HR & 1RM", "Zones & loads"),
+    VO2("VO2 Max", "Fitness age"),
+    HYDRATION("Body & Sweat", "Navy BF% & Na+")
+}
+
+private fun toolIcon(tab: FitnessToolTab): ImageVector = when (tab) {
+    FitnessToolTab.PACE -> FitLogIcons.Gauge
+    FitnessToolTab.TIMER -> FitLogIcons.Timer
+    FitnessToolTab.CADENCE -> FitLogIcons.Wind
+    FitnessToolTab.READINESS -> FitLogIcons.ActivityPulse
+    FitnessToolTab.HIIT -> FitLogIcons.Bolt
+    FitnessToolTab.BMI -> FitLogIcons.Calculator
+    FitnessToolTab.MACROS -> FitLogIcons.Flame
+    FitnessToolTab.ZONES -> FitLogIcons.HeartPulse
+    FitnessToolTab.VO2 -> FitLogIcons.Wind
+    FitnessToolTab.HYDRATION -> FitLogIcons.WaterDrop
+}
+
+private fun toolAccent(tab: FitnessToolTab): Color = when (tab) {
+    FitnessToolTab.PACE -> FitColors.EmeraldHero
+    FitnessToolTab.TIMER -> FitColors.CyanAccent
+    FitnessToolTab.CADENCE -> FitColors.BlueOutdoor
+    FitnessToolTab.READINESS -> FitColors.VioletAccent
+    FitnessToolTab.HIIT -> FitColors.AmberGym
+    FitnessToolTab.BMI -> FitColors.EmeraldHero
+    FitnessToolTab.MACROS -> FitColors.AmberGym
+    FitnessToolTab.ZONES -> FitColors.RoseTest
+    FitnessToolTab.VO2 -> FitColors.VioletAccent
+    FitnessToolTab.HYDRATION -> FitColors.BlueOutdoor
 }
 
 @Composable
 fun ToolsHubScreen(
     profile: UserProfileEntity,
+    workouts: List<WorkoutEntity>,
     initialTool: FitnessToolTab = FitnessToolTab.PACE,
     stopwatch: StopwatchState,
     timer: TimerState,
@@ -111,12 +158,12 @@ fun ToolsHubScreen(
         ) {
             Column {
                 Text(
-                    "Athlete Tools Hub",
+                    "Athlete Tools Deck",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    "8 offline utilities · 0 background battery drain",
+                    "Select any tool card · 10 offline utilities · zero idle drain",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -132,25 +179,76 @@ fun ToolsHubScreen(
             }
         }
 
+        // Scrollable Row of Selectable Liquid-Glass Tool Cards (Zero pill/chip buttons)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             FitnessToolTab.entries.forEach { tab ->
-                FilterChip(
-                    selected = activeTool == tab,
-                    onClick = { activeTool = tab },
-                    label = {
+                val selected = activeTool == tab
+                val accent = toolAccent(tab)
+                val taglineText = if (tab == FitnessToolTab.TIMER && isClockActive) "Running now" else tab.tagline
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (selected) glass.accentSoftBg else glass.glassFillTop,
+                    border = BorderStroke(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) glass.accentColor else glass.glassBorderStart
+                    ),
+                    modifier = Modifier
+                        .width(138.dp)
+                        .clickable { activeTool = tab }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) glass.accentColor else glass.innerWellBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = toolIcon(tab),
+                                    contentDescription = tab.label,
+                                    tint = if (selected) Color.White else accent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            if (selected) {
+                                Text(
+                                    "ACTIVE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = glass.accentColor,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
                         Text(
-                            if (tab == FitnessToolTab.TIMER && isClockActive) "${tab.label} •" else tab.label,
+                            tab.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            softWrap = false,
-                            fontWeight = FontWeight.SemiBold
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            taglineText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (tab == FitnessToolTab.TIMER && isClockActive) glass.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                )
+                }
             }
         }
 
@@ -186,6 +284,8 @@ fun ToolsHubScreen(
                     onSetAlarmSound = onSetAlarmSound,
                     onStopAlarmAudio = onStopAlarmAudio
                 )
+                FitnessToolTab.CADENCE -> CadencePacerContent()
+                FitnessToolTab.READINESS -> ReadinessAcwrContent(profile = profile, workouts = workouts)
                 FitnessToolTab.HIIT -> HiitBuilderContent(
                     profile = profile,
                     onLoadToTimer = { durationMs ->
@@ -228,26 +328,38 @@ private fun PaceCalculatorContent() {
         item(key = "pace_inputs") {
             GlassCard {
                 Text("Pace & Track Split Calculator", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        Triple("1.6km · 7:59", "1600", "7" to "59"),
-                        Triple("1.6km · 7:40", "1600", "7" to "40"),
-                        Triple("5.0km · 25:00", "5000", "25" to "00"),
-                        Triple("800m · 3:55", "800", "3" to "55")
-                    ).forEach { (lbl, d, ms) ->
-                        OutlinedButton(
-                            onClick = {
-                                distStr = d
-                                minsStr = ms.first
-                                secsStr = ms.second
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(lbl, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                val presets = listOf(
+                    Triple("1.6km · 7:59", "1600", "7" to "59"),
+                    Triple("1.6km · 7:40", "1600", "7" to "40"),
+                    Triple("5.0km · 25:00", "5000", "25" to "00"),
+                    Triple("800m · 3:55", "800", "3" to "55")
+                )
+                presets.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        pair.forEach { (lbl, d, ms) ->
+                            val isSel = distStr == d && minsStr == ms.first && secsStr == ms.second
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSel) glass.accentSoftBg else glass.innerWellBg,
+                                border = BorderStroke(1.dp, if (isSel) glass.accentColor else MaterialTheme.colorScheme.outline),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        distStr = d
+                                        minsStr = ms.first
+                                        secsStr = ms.second
+                                    }
+                            ) {
+                                Text(
+                                    lbl,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (isSel) glass.accentColor else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
@@ -351,6 +463,406 @@ private fun PaceCalculatorContent() {
 }
 
 @Composable
+private fun CadencePacerContent() {
+    val glass = LocalGlassPalette.current
+    var spm by remember { mutableIntStateOf(178) }
+    var strideCm by remember { mutableIntStateOf(118) }
+    var breathMode by remember { mutableStateOf("3:2") }
+    var isRunning by remember { mutableStateOf(false) }
+    var soundEnabled by remember { mutableStateOf(true) }
+    var stepCount by remember { mutableIntStateOf(0) }
+
+    val analysis = remember(spm, strideCm) { FitnessTools.computeCadenceAnalysis(spm, strideCm) }
+    val cycleLen = if (breathMode == "3:2") 5 else 3
+    val inhaleSteps = if (breathMode == "3:2") 3 else 2
+
+    LaunchedEffect(isRunning, analysis.stepIntervalMs, breathMode, soundEnabled) {
+        if (!isRunning) return@LaunchedEffect
+        while (isActive) {
+            stepCount += 1
+            val posInCycle = ((stepCount - 1) % cycleLen)
+            val isAccent = posInCycle == 0 || posInCycle == inhaleSteps
+            if (soundEnabled) {
+                SoundEffectsEngine.playSfx(
+                    if (isAccent) SfxKind.CADENCE_ACCENT else SfxKind.CADENCE_BEAT,
+                    enabled = true
+                )
+            }
+            delay(analysis.stepIntervalMs)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { isRunning = false }
+    }
+
+    val activeStep = if (stepCount == 0) 0 else ((stepCount - 1) % cycleLen) + 1
+    val isInhale = activeStep == 0 || activeStep <= inhaleSteps
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(key = "cadence_controls") {
+            GlassCard(accentBorder = if (isRunning) FitColors.CyanAccent else null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Cadence Metronome & Breath Pacer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Lock SPM cadence & 3:2/2:1 belly breathing to prevent 400m breathlessness",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = glass.innerWellBg,
+                        modifier = Modifier.clickable { soundEnabled = !soundEnabled }
+                    ) {
+                        Icon(
+                            imageVector = if (soundEnabled) FitLogIcons.VolumeUp else FitLogIcons.VolumeOff,
+                            contentDescription = "Toggle audio beat",
+                            tint = if (soundEnabled) glass.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(8.dp).size(18.dp)
+                        )
+                    }
+                }
+
+                // Preset Selectable Cards
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(
+                        Triple("172 SPM", "Easy Base", 172 to 108),
+                        Triple("180 SPM", "1.6km Test", 180 to 118),
+                        Triple("188 SPM", "Fast Kick", 188 to 124)
+                    ).forEach { (title, sub, vals) ->
+                        val sel = spm == vals.first && strideCm == vals.second
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (sel) glass.accentSoftBg else glass.innerWellBg,
+                            border = BorderStroke(1.dp, if (sel) FitColors.CyanAccent else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    spm = vals.first
+                                    strideCm = vals.second
+                                }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
+                                Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+
+                Column {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Step Cadence", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${analysis.spm} SPM (${analysis.stepIntervalMs} ms)", style = MaterialTheme.typography.labelLarge, color = FitColors.CyanAccent, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Slider(
+                        value = spm.toFloat(),
+                        onValueChange = { spm = it.roundToInt() },
+                        valueRange = 140f..210f
+                    )
+                }
+
+                Column {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Stride Length", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${analysis.strideLengthCm} cm", style = MaterialTheme.typography.labelLarge, color = glass.accentColor, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Slider(
+                        value = strideCm.toFloat(),
+                        onValueChange = { strideCm = it.roundToInt() },
+                        valueRange = 75f..160f
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(
+                        "3:2" to "3:2 Rhythm (Laps 1–3)",
+                        "2:1" to "2:1 Kick (Final 400m)"
+                    ).forEach { (mode, label) ->
+                        val sel = breathMode == mode
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (sel) glass.accentSoftBg else glass.innerWellBg,
+                            border = BorderStroke(1.dp, if (sel) glass.accentColor else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { breathMode = mode }
+                        ) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (sel) glass.accentColor else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        if (isRunning) {
+                            isRunning = false
+                        } else {
+                            stepCount = 0
+                            isRunning = true
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isRunning) FitColors.AmberGym else FitColors.EmeraldHero,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (isRunning) "Pause Cadence Metronome" else "Start ${analysis.spm} SPM ($breathMode Breath)",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        item(key = "cadence_visual") {
+            GlassCard {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Live Footstrike & Breath Cue", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        when {
+                            !isRunning -> "Paused"
+                            isInhale -> "INHALE ($activeStep/$inhaleSteps)"
+                            else -> "EXHALE (${activeStep - inhaleSteps}/${cycleLen - inhaleSteps})"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (!isRunning) MaterialTheme.colorScheme.onSurfaceVariant else if (isInhale) FitColors.CyanAccent else FitColors.EmeraldHero,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    for (stepNum in 1..cycleLen) {
+                        val isIn = stepNum <= inhaleSteps
+                        val isActiveStep = isRunning && activeStep == stepNum
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = when {
+                                isActiveStep && isIn -> FitColors.CyanAccent
+                                isActiveStep && !isIn -> FitColors.EmeraldHero
+                                else -> glass.innerWellBg
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (isActiveStep) Color.White else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    if (isIn) "IN" else "OUT",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isActiveStep) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    stepNum.toString(),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (isActiveStep) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Speed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${"%.2f".format(analysis.speedKmh)} km/h", style = MaterialTheme.typography.titleMedium, color = FitColors.CyanAccent, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Pace / km", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(FitnessTools.formatMmSs(analysis.paceSecPerKm), style = MaterialTheme.typography.titleMedium, color = glass.accentColor, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("400m Lap", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(FitnessTools.formatMmSs(analysis.lap400mSec, true), style = MaterialTheme.typography.titleMedium, color = FitColors.BlueOutdoor, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "1.6 km Finish Projection",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "${FitnessTools.formatMmSs(analysis.time1600mSec)} (${if (analysis.passes1600mCutoff) "Passes 7:59" else "Below 7:59"})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (analysis.passes1600mCutoff) FitColors.EmeraldHero else FitColors.AmberGym,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadinessAcwrContent(
+    profile: UserProfileEntity,
+    workouts: List<WorkoutEntity>
+) {
+    val glass = LocalGlassPalette.current
+    var hrTodayStr by remember(profile.id) { mutableStateOf((profile.restingHrBpm ?: 62).toString()) }
+    var sleepStr by remember { mutableStateOf("7.5") }
+    var soreness by remember { mutableIntStateOf(2) }
+
+    val res = remember(workouts, profile.weightKg, profile.restingHrBpm, hrTodayStr, sleepStr, soreness) {
+        FitnessTools.computeTrainingReadiness(
+            workouts = workouts,
+            weightKg = profile.weightKg,
+            restingHrBpm = hrTodayStr.toIntOrNull() ?: profile.restingHrBpm ?: 62,
+            baselineHrBpm = profile.restingHrBpm ?: 60,
+            sleepHours = sleepStr.toDoubleOrNull() ?: 7.5,
+            sorenessLevel = soreness
+        )
+    }
+
+    val scoreColor = when {
+        res.readinessScore >= 80 -> FitColors.EmeraldHero
+        res.readinessScore >= 60 -> FitColors.BlueOutdoor
+        else -> FitColors.AmberGym
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(key = "readiness_inputs") {
+            GlassCard {
+                Text("Run Readiness & ACWR Recovery Engine", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "Combines your logged 7-day vs 28-day workout load with today's sleep, resting HR, and soreness.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = hrTodayStr,
+                        onValueChange = { hrTodayStr = it.filter { c -> c.isDigit() } },
+                        label = { Text("Today Resting HR") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = sleepStr,
+                        onValueChange = { sleepStr = it.replace(',', '.') },
+                        label = { Text("Sleep (hrs)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Text("Muscle Soreness (1 Fresh – 5 Heavy)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(
+                        1 to "Fresh",
+                        2 to "Light",
+                        3 to "Mod",
+                        4 to "Sore",
+                        5 to "Heavy"
+                    ).forEach { (lvl, tag) ->
+                        val sel = soreness == lvl
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (sel) glass.accentSoftBg else glass.innerWellBg,
+                            border = BorderStroke(1.dp, if (sel) glass.accentColor else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { soreness = lvl }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(lvl.toString(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = if (sel) glass.accentColor else MaterialTheme.colorScheme.onSurface)
+                                Text(tag, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "readiness_score") {
+            GlassCard(accentBorder = scoreColor) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("Daily Readiness Score", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${res.readinessScore} / 100", style = MaterialTheme.typography.headlineMedium, color = scoreColor, fontWeight = FontWeight.ExtraBold)
+                        Text(res.recoveryLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("ACWR Ratio", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${"%.2f".format(res.acwrRatio)}×", style = MaterialTheme.typography.titleLarge, color = FitColors.VioletAccent, fontWeight = FontWeight.ExtraBold)
+                        Text(res.acwrZone, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+
+                LinearProgressIndicator(
+                    progress = { res.readinessScore / 100f },
+                    color = scoreColor,
+                    trackColor = glass.innerWellBg,
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("7-Day Acute Load", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${res.acuteLoad7d} pts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("28-Day Chronic Avg/Wk", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${res.chronicWeeklyLoad28d} pts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                Text(
+                    "Coach Guidance: ${res.recommendation}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun HiitBuilderContent(
     profile: UserProfileEntity,
     onLoadToTimer: (Long) -> Unit
@@ -381,28 +893,39 @@ private fun HiitBuilderContent(
         item(key = "hiit_summary") {
             GlassCard(accentBorder = glass.accentColor) {
                 Text("HIIT & Track Interval Builder", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        "Tabata (20/10 × 8)" to listOf("120", "20", "10", "8", "120"),
-                        "400m Repeats (1:55/1:30 × 6)" to listOf("300", "115", "90", "6", "180"),
-                        "EMOM Core (45/15 × 10)" to listOf("120", "45", "15", "10", "120"),
-                        "Plank Hold Ladder" to listOf("60", "60", "30", "4", "60")
-                    ).forEach { (lbl, vals) ->
-                        OutlinedButton(
-                            onClick = {
-                                warmupStr = vals[0]
-                                workStr = vals[1]
-                                restStr = vals[2]
-                                roundsStr = vals[3]
-                                cooldownStr = vals[4]
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(lbl, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                val templates = listOf(
+                    "Tabata 20/10 × 8" to listOf("120", "20", "10", "8", "120"),
+                    "400m Repeats × 6" to listOf("300", "115", "90", "6", "180"),
+                    "EMOM Core × 10" to listOf("120", "45", "15", "10", "120"),
+                    "Plank Ladder × 4" to listOf("60", "60", "30", "4", "60")
+                )
+                templates.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        pair.forEach { (lbl, vals) ->
+                            val sel = workStr == vals[1] && restStr == vals[2] && roundsStr == vals[3]
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (sel) glass.accentSoftBg else glass.innerWellBg,
+                                border = BorderStroke(1.dp, if (sel) FitColors.AmberGym else MaterialTheme.colorScheme.outline),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        warmupStr = vals[0]
+                                        workStr = vals[1]
+                                        restStr = vals[2]
+                                        roundsStr = vals[3]
+                                        cooldownStr = vals[4]
+                                    }
+                            ) {
+                                Text(
+                                    lbl,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -620,12 +1143,25 @@ private fun MacroPlannerContent(profile: UserProfileEntity) {
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     listOf(BiologicalSex.MALE to "Male", BiologicalSex.FEMALE to "Female").forEach { (s, lbl) ->
-                        FilterChip(
-                            selected = sex == s,
-                            onClick = { sex = s },
-                            label = { Text(lbl, maxLines = 1, softWrap = false) },
-                            modifier = Modifier.weight(1f)
-                        )
+                        val sel = sex == s
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (sel) glass.accentSoftBg else glass.innerWellBg,
+                            border = BorderStroke(1.dp, if (sel) glass.accentColor else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { sex = s }
+                        ) {
+                            Text(
+                                lbl,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (sel) glass.accentColor else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
 
@@ -633,12 +1169,25 @@ private fun MacroPlannerContent(profile: UserProfileEntity) {
                 CalorieGoalMode.entries.chunked(2).forEach { pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         pair.forEach { gm ->
-                            FilterChip(
-                                selected = goalMode == gm,
-                                onClick = { goalMode = gm },
-                                label = { Text(gm.label, maxLines = 1, softWrap = false) },
-                                modifier = Modifier.weight(1f)
-                            )
+                            val sel = goalMode == gm
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (sel) glass.accentSoftBg else glass.innerWellBg,
+                                border = BorderStroke(1.dp, if (sel) glass.accentColor else MaterialTheme.colorScheme.outline),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { goalMode = gm }
+                            ) {
+                                Text(
+                                    gm.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (sel) glass.accentColor else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
@@ -649,11 +1198,23 @@ private fun MacroPlannerContent(profile: UserProfileEntity) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ActivityLevel.entries.forEach { lvl ->
-                        FilterChip(
-                            selected = activityLevel == lvl,
-                            onClick = { activityLevel = lvl },
-                            label = { Text(lvl.name.lowercase().replaceFirstChar { it.uppercase() }, maxLines = 1, softWrap = false) }
-                        )
+                        val sel = activityLevel == lvl
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (sel) glass.accentSoftBg else glass.innerWellBg,
+                            border = BorderStroke(1.dp, if (sel) glass.accentColor else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.clickable { activityLevel = lvl }
+                        ) {
+                            Text(
+                                lvl.name.lowercase().replaceFirstChar { it.uppercase() },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (sel) glass.accentColor else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -800,14 +1361,29 @@ private fun Vo2MaxContent(profile: UserProfileEntity) {
         item(key = "vo2_inputs") {
             GlassCard {
                 Text("VO2 Max & Aerobic Readiness", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("1.6km · 7:45" to Triple("1600", "7", "45"), "1.6km · 6:50" to Triple("1600", "6", "50"), "5km · 24:00" to Triple("5000", "24", "00")).forEach { (lbl, t) ->
-                        OutlinedButton(
-                            onClick = { distStr = t.first; minsStr = t.second; secsStr = t.third },
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(
+                        "1.6km · 7:45" to Triple("1600", "7", "45"),
+                        "1.6km · 6:50" to Triple("1600", "6", "50"),
+                        "5km · 24:00" to Triple("5000", "24", "00")
+                    ).forEach { (lbl, t) ->
+                        val sel = distStr == t.first && minsStr == t.second && secsStr == t.third
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (sel) glass.accentSoftBg else glass.innerWellBg,
+                            border = BorderStroke(1.dp, if (sel) glass.accentColor else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { distStr = t.first; minsStr = t.second; secsStr = t.third }
                         ) {
-                            Text(lbl, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                            Text(
+                                lbl,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -943,12 +1519,25 @@ private fun BodyHydrationContent(profile: UserProfileEntity) {
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     FitnessTools.ClimateMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = climate == mode,
-                            onClick = { climate = mode },
-                            label = { Text(mode.label, maxLines = 1, softWrap = false) },
-                            modifier = Modifier.weight(1f)
-                        )
+                        val sel = climate == mode
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (sel) glass.accentSoftBg else glass.innerWellBg,
+                            border = BorderStroke(1.dp, if (sel) glass.accentColor else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { climate = mode }
+                        ) {
+                            Text(
+                                mode.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (sel) glass.accentColor else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

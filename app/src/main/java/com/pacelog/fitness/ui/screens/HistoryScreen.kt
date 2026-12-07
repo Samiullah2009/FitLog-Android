@@ -2,6 +2,8 @@ package com.pacelog.fitness.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -54,13 +57,22 @@ fun HistoryScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
+    var selectedDayId by remember { mutableStateOf<String?>(null) }
     var savedPdf by remember { mutableStateOf<PdfSaveResult?>(null) }
 
-    val filtered = remember(workoutItems, query) {
-        val q = query.trim().lowercase()
-        workoutItems.filter { item ->
-            q.isEmpty() || "day ${item.workout.dayNumber}".contains(q) || item.workout.date.contains(q)
-        }.sortedByDescending { it.workout.date }
+    val sortedNewest = remember(workoutItems) {
+        workoutItems.sortedByDescending { it.workout.date }
+    }
+
+    val filtered = remember(sortedNewest, query, selectedDayId) {
+        if (selectedDayId != null) {
+            sortedNewest.filter { it.workout.id == selectedDayId }
+        } else {
+            val q = query.trim().lowercase()
+            sortedNewest.filter { item ->
+                q.isEmpty() || "day ${item.workout.dayNumber}".contains(q) || item.workout.date.contains(q)
+            }
+        }
     }
 
     LazyColumn(
@@ -125,10 +137,53 @@ fun HistoryScreen(
             }
         }
 
+        // Scrollable Card-Based Day Selector Strip
+        if (sortedNewest.isNotEmpty()) {
+            item(key = "day_cards_strip", contentType = "day_strip") {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val allSelected = selectedDayId == null
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (allSelected) glass.accentSoftBg else glass.glassFillTop,
+                        border = BorderStroke(if (allSelected) 1.5.dp else 1.dp, if (allSelected) glass.accentColor else MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.clickable { selectedDayId = null }
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Text("All Days", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = if (allSelected) glass.accentColor else MaterialTheme.colorScheme.onSurface)
+                            Text("${sortedNewest.size} logged", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+
+                    sortedNewest.take(14).forEach { item ->
+                        val sel = selectedDayId == item.workout.id
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (sel) glass.accentSoftBg else glass.innerWellBg,
+                            border = BorderStroke(if (sel) 1.5.dp else 1.dp, if (sel) glass.accentColor else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.clickable {
+                                selectedDayId = if (sel) null else item.workout.id
+                            }
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                Text("Day ${item.workout.dayNumber}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = if (sel) glass.accentColor else MaterialTheme.colorScheme.onSurface)
+                                Text(item.workout.date.substring(5), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item(key = "search", contentType = "search") {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = {
+                    selectedDayId = null
+                    query = it
+                },
                 label = { Text("Search by Day # or YYYY-MM-DD") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()

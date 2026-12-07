@@ -3,7 +3,6 @@ package com.pacelog.fitness.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -23,6 +21,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,7 +30,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pacelog.fitness.data.UserProfileEntity
 import com.pacelog.fitness.data.WorkoutEntity
@@ -50,6 +51,14 @@ import com.pacelog.fitness.ui.theme.LocalGlassPalette
 import com.pacelog.fitness.ui.theme.LocalIsDarkTheme
 import java.time.LocalDate
 import kotlin.math.roundToInt
+
+private data class DashboardToolCardSpec(
+    val tab: FitnessToolTab,
+    val title: String,
+    val tagline: String,
+    val accent: Color,
+    val icon: ImageVector
+)
 
 @Composable
 fun DashboardScreen(
@@ -86,6 +95,29 @@ fun DashboardScreen(
         FitnessCalculations.computeTotalDailyExpenditureRange(profile, todayActiveCal)
     }
 
+    val rawWorkouts = remember(workoutItems) { workoutItems.map { it.workout } }
+    val prs = remember(rawWorkouts, profile.weightKg, todayStr) {
+        FitnessCalculations.computePersonalRecords(rawWorkouts, profile.weightKg)
+    }
+    val heatmapCells = remember(rawWorkouts, profile.weightKg, todayStr) {
+        FitnessCalculations.computeConsistencyHeatmap(rawWorkouts, profile.weightKg, 28)
+    }
+
+    val toolCards = remember(isClockActive, glass.accentColor) {
+        listOf(
+            DashboardToolCardSpec(FitnessToolTab.PACE, "Pace & Splits", "400m & 1.6km cutoff", FitColors.EmeraldHero, FitLogIcons.Gauge),
+            DashboardToolCardSpec(FitnessToolTab.TIMER, "Stopwatch & Alarms", if (isClockActive) "Running now" else "3 dials · 8 alarms", FitColors.CyanAccent, FitLogIcons.Timer),
+            DashboardToolCardSpec(FitnessToolTab.CADENCE, "Cadence Pacer", "SPM + 3:2 breath", FitColors.BlueOutdoor, FitLogIcons.Wind),
+            DashboardToolCardSpec(FitnessToolTab.READINESS, "Readiness & ACWR", "7d vs 28d load", FitColors.VioletAccent, FitLogIcons.ActivityPulse),
+            DashboardToolCardSpec(FitnessToolTab.HIIT, "HIIT Builder", "Rounds & burn", FitColors.AmberGym, FitLogIcons.Bolt),
+            DashboardToolCardSpec(FitnessToolTab.BMI, "BMI Calculator", "WHO & Asian cutoffs", glass.accentColor, FitLogIcons.Calculator),
+            DashboardToolCardSpec(FitnessToolTab.MACROS, "Calories & Macros", "TDEE & meal split", FitColors.AmberGym, FitLogIcons.Flame),
+            DashboardToolCardSpec(FitnessToolTab.ZONES, "HR Zones & 1RM", "Karvonen & strength", FitColors.RoseTest, FitLogIcons.HeartPulse),
+            DashboardToolCardSpec(FitnessToolTab.VO2, "VO2 Max Lab", "Fitness age & paces", FitColors.VioletAccent, FitLogIcons.Wind),
+            DashboardToolCardSpec(FitnessToolTab.HYDRATION, "Body & Sweat", "Navy BF% & Na+", FitColors.BlueOutdoor, FitLogIcons.WaterDrop)
+        )
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -93,7 +125,7 @@ fun DashboardScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Clean Today Hero Card (unboxed metadata, hairline metrics)
+        // 1. Today Hero Card
         item(key = "hero", contentType = "hero") {
             GlassHeroCard {
                 Row(
@@ -191,75 +223,267 @@ fun DashboardScreen(
             }
         }
 
-        // 2. Unified Athlete Tools Hub Card
-        item(key = "tools_hub_launcher", contentType = "tool_row") {
-            GlassCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(glass.accentSoftBg),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = FitLogIcons.Tools,
-                                contentDescription = "Athlete Tools",
-                                tint = glass.accentColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Column {
-                            Text(
-                                if (isClockActive) "Athlete Tools · Clock Running" else "Athlete Tools Hub",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                "8 tools: Pace, Stopwatch, HIIT, BMI, Macros, HR, VO2 & Sweat",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+        // 2. Athlete Tools Card Deck (2-column Selectable Tool Cards — Zero Pill Buttons)
+        item(key = "tools_deck_header", contentType = "section_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(glass.accentSoftBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = FitLogIcons.Tools,
+                            contentDescription = "Athlete Tools",
+                            tint = glass.accentColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column {
+                        Text("Athlete Tools Deck (10)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Tap any card to open tool, chronograph, or ACWR lab",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
+                if (isClockActive) {
+                    Text(
+                        "Clock Active →",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = glass.accentColor,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable { onOpenTools(FitnessToolTab.TIMER) }
+                    )
+                }
+            }
+        }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        FitnessToolTab.PACE to "Pace",
-                        FitnessToolTab.TIMER to if (isClockActive) "Timer •" else "Timer",
-                        FitnessToolTab.HIIT to "HIIT",
-                        FitnessToolTab.BMI to "BMI",
-                        FitnessToolTab.MACROS to "Macros",
-                        FitnessToolTab.ZONES to "HR / 1RM",
-                        FitnessToolTab.VO2 to "VO2 Max",
-                        FitnessToolTab.HYDRATION to "Sweat"
-                    ).forEach { (tab, label) ->
-                        OutlinedButton(
-                            onClick = { onOpenTools(tab) },
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        item(key = "tools_deck_grid", contentType = "tool_cards") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                toolCards.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { spec ->
+                            val isActiveClock = spec.tab == FitnessToolTab.TIMER && isClockActive
+                            GlassCard(
+                                modifier = Modifier.weight(1f),
+                                cornerRadius = 16.dp,
+                                contentPadding = 12.dp,
+                                accentBorder = if (isActiveClock) glass.accentColor else null,
+                                onClick = { onOpenTools(spec.tab) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(glass.innerWellBg),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = spec.icon,
+                                            contentDescription = spec.title,
+                                            tint = spec.accent,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                    Text(
+                                        "→",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (isActiveClock) glass.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        spec.title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        spec.tagline,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isActiveClock) glass.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = if (isActiveClock) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 3. Today's Schedule Preview Card
-        item(key = "schedule_preview", contentType = "card") {
+        // 3. Personal Records Vault
+        item(key = "pr_vault", contentType = "card") {
             GlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = FitLogIcons.Award,
+                            contentDescription = "Records",
+                            tint = FitColors.AmberGym,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text("Personal Records Vault", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        "${prs.currentStreakDays}d streak",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = glass.accentColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    GlassStatTile(
+                        label = "Peak Burn",
+                        value = prs.bestBurnDay?.label ?: "—",
+                        subtitle = prs.bestBurnDay?.let { "Day ${it.dayNumber}" },
+                        bg = if (isDark) FitColors.AmberSoftDark else FitColors.AmberSoft,
+                        accent = FitColors.AmberGym,
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassStatTile(
+                        label = "Run PR",
+                        value = prs.fastestRunPace?.label ?: prs.longestRunDay?.label ?: "—",
+                        subtitle = prs.longestRunDay?.let { "Longest ${it.label}" },
+                        bg = if (isDark) FitColors.BlueSoftDark else FitColors.BlueSoft,
+                        accent = FitColors.BlueOutdoor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    GlassStatTile(
+                        label = "Max Push-ups",
+                        value = prs.maxPushupsDay?.label ?: "—",
+                        subtitle = prs.longestPlankDay?.let { "Plank ${it.label}" },
+                        bg = if (isDark) FitColors.EmeraldSoftDark else FitColors.EmeraldSoft,
+                        accent = FitColors.EmeraldHero,
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassStatTile(
+                        label = "Active Streak",
+                        value = "${prs.currentStreakDays}d",
+                        subtitle = "Best ${prs.longestStreakDays}d · ${prs.totalWorkouts} logs",
+                        bg = if (isDark) FitColors.VioletSoftDark else FitColors.VioletSoft,
+                        accent = FitColors.VioletAccent,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // 4. 28-Day Clickable Training Day Cards Heatmap
+        item(key = "heatmap_28d", contentType = "card") {
+            GlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("28-Day Training Day Cards", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Tap any day card to view summary or log a missed session",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text("4 wks", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    heatmapCells.chunked(7).forEach { week ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            week.forEach { cell ->
+                                val isToday = cell.date == todayStr
+                                val bgColor = when (cell.intensity) {
+                                    4 -> FitColors.EmeraldHero
+                                    3 -> if (isDark) Color(0xFF0E6848) else Color(0xFFA7F3D0)
+                                    2 -> if (isDark) Color(0xFF104935) else Color(0xFFD1FAE5)
+                                    1 -> if (isDark) Color(0xFF123228) else Color(0xFFECFDF5)
+                                    else -> glass.innerWellBg
+                                }
+                                val fgColor = if (cell.intensity >= 3 && (isDark || cell.intensity == 4)) {
+                                    Color.White
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = bgColor,
+                                    border = if (isToday) BorderStroke(1.5.dp, glass.accentColor) else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable {
+                                            val w = cell.workout
+                                            when {
+                                                w != null -> onOpenWorkout(w)
+                                                isToday -> onQuickLogToday()
+                                                else -> onLogMissedDay()
+                                            }
+                                        }
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                                    ) {
+                                        Text(
+                                            cell.shortWeekday,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = fgColor.copy(alpha = 0.72f)
+                                        )
+                                        Text(
+                                            cell.dayOfMonth,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = fgColor
+                                        )
+                                        Text(
+                                            cell.workout?.let { "D${it.dayNumber}" } ?: "·",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (cell.workout != null) fgColor else fgColor.copy(alpha = 0.45f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Today's Schedule Preview Card
+        item(key = "schedule_preview", contentType = "card") {
+            GlassCard(onClick = onOpenSchedule) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -304,7 +528,7 @@ fun DashboardScreen(
             }
         }
 
-        // 4. 7-Day Progress Glass Card
+        // 6. 7-Day Progress Glass Card
         item(key = "weekly_progress", contentType = "card") {
             val totalWalkJogRunM = (weeklySummary.totalWalkingDistanceM + weeklySummary.totalJoggingDistanceM + weeklySummary.totalRunningDistanceM).roundToInt()
             val totalPushups = weeklySummary.totalInclinedPushups + weeklySummary.totalKneePushups
@@ -374,52 +598,56 @@ fun DashboardScreen(
             }
         }
 
-        // 5. Recent Activity (Single clean card with hairline rows — zero pill soup)
+        // 7. Recent Day Cards
         item(key = "recent_activity_card", contentType = "card") {
-            GlassCard(contentPadding = 0.dp) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Recent Activity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        TextButton(onClick = onOpenHistory, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-                            Text("All History →", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
-                        }
+            GlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Recent Day Cards", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = onOpenHistory, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                        Text("All History →", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
                     }
+                }
 
-                    if (recent.isEmpty()) {
-                        Text(
-                            "No workouts logged for ${profile.profileName} yet. Tap Start Day 1 above to record your first session.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    } else {
-                        recent.forEachIndexed { idx, item ->
-                            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                            Row(
+                if (recent.isEmpty()) {
+                    Text(
+                        "No workouts logged for ${profile.profileName} yet. Tap Start Day 1 above to record your first session.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        recent.forEach { item ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = glass.innerWellBg,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onOpenWorkout(item.workout) }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        "Day ${item.workout.dayNumber} · ${item.workout.date} · ${item.totals.totalCalories.format()}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        "${item.outdoorSummaryLine} · ${item.gymSummaryLine}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            "Day ${item.workout.dayNumber} · ${item.workout.date} · ${item.totals.totalCalories.format()}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            "${item.outdoorSummaryLine} · ${item.gymSummaryLine}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text("→", style = MaterialTheme.typography.titleSmall, color = glass.accentColor, fontWeight = FontWeight.Bold)
                                 }
-                                Text("→", style = MaterialTheme.typography.titleSmall, color = glass.accentColor, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

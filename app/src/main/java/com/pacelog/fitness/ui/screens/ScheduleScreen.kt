@@ -13,14 +13,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -33,18 +34,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pacelog.fitness.domain.PlanCategory
 import com.pacelog.fitness.domain.ScheduleData
 import com.pacelog.fitness.domain.ScheduleDayPlan
 import com.pacelog.fitness.ui.components.FitLogIcons
 import com.pacelog.fitness.ui.theme.FitColors
+import com.pacelog.fitness.ui.theme.LocalGlassPalette
 import com.pacelog.fitness.ui.theme.LocalIsDarkTheme
+import kotlinx.coroutines.launch
 
 @Composable
 fun ScheduleScreen(
@@ -56,6 +61,10 @@ fun ScheduleScreen(
     onOpenStopwatchTimer: () -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
+    val glass = LocalGlassPalette.current
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+
     var activeSchedule by remember { mutableIntStateOf(1) } // 1 = 25-Day Plan, 2 = 24-Day Plan
     var selectedPhase by remember { mutableIntStateOf(0) }
     var selectedPhase2 by remember { mutableIntStateOf(0) }
@@ -77,49 +86,112 @@ fun ScheduleScreen(
     val doneCount2 = remember(completedSchedule2Days) { completedSchedule2Days.count { it in 1..24 } }
     val progressFraction2 = remember(doneCount2) { doneCount2 / ScheduleData.days2.size.toFloat() }
 
+    fun jumpToDayIndex(targetDay: Int) {
+        val visibleList = if (activeSchedule == 1) visibleDays else visibleDays2
+        val dayPos = visibleList.indexOfFirst { it.day == targetDay }
+        if (dayPos >= 0) {
+            // Fixed items before day items: Plan cards(0), Hero(1), Accordion(2), Phase cards(3), Day-jump strip(4)
+            val lazyIndex = 5 + dayPos
+            coroutineScope.launch { listState.animateScrollToItem(lazyIndex) }
+        }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Schedule #1 / Schedule #2 Switcher + Quick Timer pill
+        // Card-Based Schedule Plan Switcher + Stopwatch Card
         item(key = "schedule_switcher", contentType = "switcher") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FilterChip(
-                    selected = activeSchedule == 1,
-                    onClick = { activeSchedule = 1 },
-                    label = { Text("Schedule #1", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold) },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = activeSchedule == 2,
-                    onClick = { activeSchedule = 2 },
-                    label = { Text("Schedule #2", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold) },
-                    modifier = Modifier.weight(1f)
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (activeSchedule == 1) glass.accentSoftBg else glass.glassFillTop,
+                        border = BorderStroke(
+                            if (activeSchedule == 1) 1.5.dp else 1.dp,
+                            if (activeSchedule == 1) FitColors.EmeraldHero else glass.glassBorderStart
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { activeSchedule = 1 }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                "SCHEDULE #1",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (activeSchedule == 1) FitColors.EmeraldHero else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text("25-Day Plan (3–25)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("$doneCount / ${ScheduleData.days.size} done", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (activeSchedule == 2) (if (isDark) FitColors.BlueSoftDark else FitColors.BlueSoft) else glass.glassFillTop,
+                        border = BorderStroke(
+                            if (activeSchedule == 2) 1.5.dp else 1.dp,
+                            if (activeSchedule == 2) FitColors.BlueOutdoor else glass.glassBorderStart
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { activeSchedule = 2 }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                "SCHEDULE #2",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (activeSchedule == 2) FitColors.BlueOutdoor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text("24-Day Routine", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("$doneCount2 / ${ScheduleData.days2.size} done", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = FitColors.VioletAccent,
-                    modifier = Modifier.clickable(onClick = onOpenStopwatchTimer)
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isDark) FitColors.VioletSoftDark else FitColors.VioletSoft,
+                    border = BorderStroke(1.dp, FitColors.VioletAccent.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenStopwatchTimer)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = FitLogIcons.Timer,
-                            contentDescription = "Timer",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text("Timer", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = FitLogIcons.Timer,
+                                contentDescription = "Timer",
+                                tint = FitColors.VioletAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                "Open Stopwatch & Interval Timer",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = FitColors.VioletAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text("→", style = MaterialTheme.typography.labelLarge, color = FitColors.VioletAccent, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -178,7 +250,6 @@ fun ScheduleScreen(
                             color = Color.White
                         )
 
-                        // Key 4-metric strip (2x2 neat grid)
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (rowIndex in 0..1) {
                                 Row(
@@ -307,21 +378,72 @@ fun ScheduleScreen(
                 }
             }
 
+            // Card-Based Phase Filter (Schedule #2)
             item(key = "phase2_filters", contentType = "filters") {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        0 to "All (1–24)",
-                        1 to "Days 1–12 · Base",
-                        2 to "Days 13–24 · Peak & Taper"
-                    ).forEach { (phase, label) ->
-                        FilterChip(
-                            selected = selectedPhase2 == phase,
-                            onClick = { selectedPhase2 = phase },
-                            label = { Text(label, maxLines = 1, softWrap = false) }
-                        )
+                        Triple(0, "All Phases", "Days 1–24"),
+                        Triple(1, "Phase 1 · Base", "Days 1–12"),
+                        Triple(2, "Phase 2 · Taper", "Days 13–24")
+                    ).forEach { (phase, title, sub) ->
+                        val sel = selectedPhase2 == phase
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (sel) (if (isDark) FitColors.BlueSoftDark else FitColors.BlueSoft) else glass.glassFillTop,
+                            border = BorderStroke(if (sel) 1.5.dp else 1.dp, if (sel) FitColors.BlueOutdoor else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.clickable { selectedPhase2 = phase }
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                                Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = if (sel) FitColors.BlueOutdoor else MaterialTheme.colorScheme.onSurface)
+                                Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Day Quick-Jump Cards Strip (Schedule #2)
+            item(key = "day2_jump", contentType = "day_strip") {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    visibleDays2.forEach { d ->
+                        val done = completedSchedule2Days.contains(d.day)
+                        val isCur = d.day == currentDayNumber
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = when {
+                                isCur -> FitColors.BlueOutdoor
+                                done -> glass.accentSoftBg
+                                else -> glass.innerWellBg
+                            },
+                            border = BorderStroke(1.dp, if (isCur) Color.White else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .width(64.dp)
+                                .clickable { jumpToDayIndex(d.day) }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    "D${d.day}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isCur) Color.White else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    if (done) "Done" else d.category.badgeLabel.take(4),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isCur) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -484,23 +606,74 @@ fun ScheduleScreen(
                 }
             }
 
+            // Card-Based Phase Filter (Schedule #1)
             item(key = "phase_filters", contentType = "filters") {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        0 to "All (3–25)",
-                        1 to "Phase 1 (3–7)",
-                        2 to "Phase 2 (8–14)",
-                        3 to "Phase 3 (15–20)",
-                        4 to "Phase 4 (21–25)"
-                    ).forEach { (phase, label) ->
-                        FilterChip(
-                            selected = selectedPhase == phase,
-                            onClick = { selectedPhase = phase },
-                            label = { Text(label, maxLines = 1, softWrap = false) }
-                        )
+                        Triple(0, "All Phases", "Days 3–25"),
+                        Triple(1, "Phase 1 · Base", "Days 3–7"),
+                        Triple(2, "Phase 2 · Lactate", "Days 8–14"),
+                        Triple(3, "Phase 3 · Sim", "Days 15–20"),
+                        Triple(4, "Phase 4 · Taper", "Days 21–25")
+                    ).forEach { (phase, title, sub) ->
+                        val sel = selectedPhase == phase
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (sel) glass.accentSoftBg else glass.glassFillTop,
+                            border = BorderStroke(if (sel) 1.5.dp else 1.dp, if (sel) glass.accentColor else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.clickable { selectedPhase = phase }
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                                Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = if (sel) glass.accentColor else MaterialTheme.colorScheme.onSurface)
+                                Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Day Quick-Jump Cards Strip (Schedule #1)
+            item(key = "day1_jump", contentType = "day_strip") {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    visibleDays.forEach { d ->
+                        val done = completedDays.contains(d.day)
+                        val isCur = d.day == currentDayNumber
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = when {
+                                isCur -> FitColors.EmeraldHero
+                                done -> glass.accentSoftBg
+                                else -> glass.innerWellBg
+                            },
+                            border = BorderStroke(1.dp, if (isCur) Color.White else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .width(64.dp)
+                                .clickable { jumpToDayIndex(d.day) }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    "D${d.day}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isCur) Color.White else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    if (done) "Done" else d.category.badgeLabel.take(4),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isCur) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }

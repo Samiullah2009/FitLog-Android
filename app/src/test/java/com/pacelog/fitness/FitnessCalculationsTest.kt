@@ -219,5 +219,65 @@ class FitnessCalculationsTest {
         val body = FitnessTools.computeBodyAndHydration(70.0, 175.0, BiologicalSex.MALE, 80.0, 38.0, 0.0, 60, FitnessTools.ClimateMode.HOT)
         assertTrue(body.navyBodyFatPct != null && body.navyBodyFatPct in 10.0..20.0)
         assertTrue(body.recommendedIntakeLiters > body.sweatLossLiters)
+
+        val cadence = FitnessTools.computeCadenceAnalysis(180, 118)
+        assertTrue(cadence.speedKmh > 12.0)
+        assertTrue(cadence.passes1600mCutoff)
+        assertTrue(cadence.breath32CycleSec > cadence.breath21CycleSec)
+    }
+
+    @Test
+    fun personalRecordsHeatmapAndReadiness_computeCorrectly() {
+        val refToday = LocalDate.of(2026, 12, 7)
+        val workouts = listOf(
+            WorkoutEntity(
+                id = "w1",
+                dayNumber = 1,
+                date = refToday.minusDays(1).toString(),
+                outdoorActivities = listOf(
+                    OutdoorActivityEntry("o1", OutdoorActivityType.RUNNING, distanceMeters = 1600.0, distanceUnit = DistanceUnit.M, durationMinutes = 7.5, durationUnit = DurationUnit.MIN)
+                ),
+                gymExercises = listOf(
+                    GymExerciseEntry("g1", GymExerciseType.INCLINED_PUSHUPS, "Inclined Push-ups", GymMeasurementType.REPS, listOf(20, 20)),
+                    GymExerciseEntry("g2", GymExerciseType.PLANK, "Plank", GymMeasurementType.DURATION_SECONDS, listOf(60))
+                ),
+                createdAt = "2026-12-06T08:00:00Z",
+                updatedAt = "2026-12-06T08:00:00Z"
+            ),
+            WorkoutEntity(
+                id = "w2",
+                dayNumber = 2,
+                date = refToday.toString(),
+                outdoorActivities = listOf(
+                    OutdoorActivityEntry("o2", OutdoorActivityType.CYCLING, distanceKm = 5.0, distanceUnit = DistanceUnit.KM)
+                ),
+                gymExercises = emptyList(),
+                createdAt = "2026-12-07T08:00:00Z",
+                updatedAt = "2026-12-07T08:00:00Z"
+            )
+        )
+        val prs = FitnessCalculations.computePersonalRecords(workouts, weightKg = 70.0, today = refToday)
+        assertEquals(2, prs.currentStreakDays)
+        assertEquals(2, prs.longestStreakDays)
+        assertEquals("1.60 km", prs.longestRunDay?.label)
+        assertEquals("40 reps", prs.maxPushupsDay?.label)
+        assertEquals("5.00 km", prs.bestCyclingDay?.label)
+
+        val heatmap = FitnessCalculations.computeConsistencyHeatmap(workouts, weightKg = 70.0, daysCount = 28, today = refToday)
+        assertEquals(28, heatmap.size)
+        assertTrue(heatmap.last().intensity >= 1)
+
+        val readiness = FitnessTools.computeTrainingReadiness(
+            workouts = workouts,
+            weightKg = 70.0,
+            restingHrBpm = 60,
+            baselineHrBpm = 60,
+            sleepHours = 8.0,
+            sorenessLevel = 1,
+            today = refToday
+        )
+        assertTrue(readiness.readinessScore in 60..100)
+        assertTrue(readiness.acuteLoad7d > 0)
     }
 }
+

@@ -534,4 +534,85 @@ object FitLogIcons {
             }
         }.build()
     }
+
+    val Award: ImageVector by lazy {
+        ImageVector.Builder("Award", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 2f)
+                curveToRelative(-3.31f, 0f, -6f, 2.69f, -6f, 6f)
+                curveToRelative(0f, 2.22f, 1.21f, 4.15f, 3f, 5.19f)
+                verticalLineTo(22f)
+                lineToRelative(3f, -1.5f)
+                lineTo(15f, 22f)
+                verticalLineToRelative(-8.81f)
+                curveToRelative(1.79f, -1.04f, 3f, -2.97f, 3f, -5.19f)
+                curveToRelative(0f, -3.31f, -2.69f, -6f, -6f, -6f)
+                close()
+                moveTo(12f, 11.5f)
+                curveToRelative(-1.93f, 0f, -3.5f, -1.57f, -3.5f, -3.5f)
+                reflectiveCurveTo(10.07f, 4.5f, 12f, 4.5f)
+                reflectiveCurveToRelative(3.5f, 1.57f, 3.5f, 3.5f)
+                reflectiveCurveToRelative(-1.57f, 3.5f, -3.5f, 3.5f)
+                close()
+            }
+        }.build()
+    }
+
+    val Wind: ImageVector by lazy {
+        ImageVector.Builder("Wind", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(14.5f, 17f)
+                curveToRelative(1.93f, 0f, 3.5f, 1.57f, 3.5f, 3.5f)
+                reflectiveCurveTo(16.43f, 24f, 14.5f, 24f)
+                horizontalLineTo(13f)
+                verticalLineToRelative(-2f)
+                horizontalLineToRelative(1.5f)
+                curveToRelative(0.83f, 0f, 1.5f, -0.67f, 1.5f, -1.5f)
+                reflectiveCurveTo(15.33f, 19f, 14.5f, 19f)
+                horizontalLineTo(2f)
+                verticalLineToRelative(-2f)
+                horizontalLineToRelative(12.5f)
+                close()
+                moveTo(18.5f, 4f)
+                curveTo(20.43f, 4f, 22f, 5.57f, 22f, 7.5f)
+                reflectiveCurveTo(20.43f, 11f, 18.5f, 11f)
+                horizontalLineTo(2f)
+                verticalLineTo(9f)
+                horizontalLineToRelative(16.5f)
+                curveTo(19.33f, 9f, 20f, 8.33f, 20f, 7.5f)
+                reflectiveCurveTo(19.33f, 6f, 18.5f, 6f)
+                horizontalLineTo(17f)
+                verticalLineTo(4f)
+                horizontalLineToRelative(1.5f)
+                close()
+                moveTo(2f, 13f)
+                horizontalLineToRelative(11f)
+                verticalLineToRelative(2f)
+                horizontalLineTo(2f)
+                close()
+            }
+        }.build()
+    }
+
+    val ActivityPulse: ImageVector by lazy {
+        ImageVector.Builder("ActivityPulse", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(3f, 13f)
+                horizontalLineToRelative(3.6f)
+                lineToRelative(2.7f, -6.5f)
+                lineToRelative(3.6f, 11f)
+                lineToRelative(2.8f, -6f)
+                lineTo(18f, 13f)
+                horizontalLineToRelative(3f)
+                verticalLineToRelative(2f)
+                horizontalLineToRelative(-4.2f)
+                lineToRelative(-1.2f, -1.6f)
+                lineToRelative(-2.9f, 6.2f)
+                lineToRelative(-3.6f, -11f)
+                lineTo(7.9f, 15f)
+                horizontalLineTo(3f)
+                close()
+            }
+        }.build()
+    }
 }
