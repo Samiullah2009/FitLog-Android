@@ -1,5 +1,6 @@
 package com.pacelog.fitness.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -64,6 +65,7 @@ import com.pacelog.fitness.domain.ClockThemeStyle
 import com.pacelog.fitness.domain.FitnessTools
 import com.pacelog.fitness.domain.SfxKind
 import com.pacelog.fitness.domain.SoundEffectsEngine
+import com.pacelog.fitness.domain.TickSoundId
 import com.pacelog.fitness.ui.ClockSettingsState
 import com.pacelog.fitness.ui.StopwatchState
 import com.pacelog.fitness.ui.TimerState
@@ -121,7 +123,8 @@ private fun toolAccent(tab: FitnessToolTab): Color = when (tab) {
 fun ToolsHubScreen(
     profile: UserProfileEntity,
     workouts: List<WorkoutEntity>,
-    initialTool: FitnessToolTab = FitnessToolTab.PACE,
+    initialTool: FitnessToolTab? = null,
+    deckResetKey: Int = 0,
     stopwatch: StopwatchState,
     timer: TimerState,
     clockSettings: ClockSettingsState,
@@ -138,169 +141,252 @@ fun ToolsHubScreen(
     onSetSfxEnabled: (Boolean) -> Unit,
     onSetCountdownBeep: (Boolean) -> Unit,
     onSetAlarmSound: (AlarmSoundId, Boolean) -> Unit,
+    onSetTickSound: (TickSoundId, Boolean) -> Unit,
     onStopAlarmAudio: () -> Unit
 ) {
     val glass = LocalGlassPalette.current
-    var activeTool by remember(initialTool) { mutableStateOf(initialTool) }
+    var activeTool by remember(initialTool, deckResetKey) { mutableStateOf(initialTool) }
     val isClockActive = stopwatch.isRunning || timer.isRunning
 
-    Column(
+    BackHandler(enabled = activeTool != null) {
+        activeTool = null
+    }
+
+    AnimatedContent(
+        targetState = activeTool,
+        transitionSpec = {
+            (fadeIn(animationSpec = tween(180)) +
+                slideInVertically(animationSpec = tween(180)) { it / 28 }) togetherWith
+                fadeOut(animationSpec = tween(110))
+        },
+        label = "tools_exclusive_switcher",
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    "Athlete Tools Deck",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    "Select any tool card · 10 offline utilities · zero idle drain",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (isClockActive && activeTool != FitnessToolTab.TIMER) {
-                Text(
-                    "Clock Active",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = glass.accentColor,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { activeTool = FitnessToolTab.TIMER }
-                )
-            }
-        }
-
-        // Scrollable Row of Selectable Liquid-Glass Tool Cards (Zero pill/chip buttons)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            FitnessToolTab.entries.forEach { tab ->
-                val selected = activeTool == tab
-                val accent = toolAccent(tab)
-                val taglineText = if (tab == FitnessToolTab.TIMER && isClockActive) "Running now" else tab.tagline
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (selected) glass.accentSoftBg else glass.glassFillTop,
-                    border = BorderStroke(
-                        width = if (selected) 1.5.dp else 1.dp,
-                        color = if (selected) glass.accentColor else glass.glassBorderStart
-                    ),
-                    modifier = Modifier
-                        .width(138.dp)
-                        .clickable { activeTool = tab }
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) { tab ->
+        if (tab == null) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item(key = "deck_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) glass.accentColor else glass.innerWellBg),
-                                contentAlignment = Alignment.Center
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Athlete Tools Deck",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Tap any card to open that tool in full focus · 100% offline",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (isClockActive) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = glass.accentSoftBg,
+                                border = BorderStroke(1.dp, glass.accentColor),
+                                modifier = Modifier.clickable { activeTool = FitnessToolTab.TIMER }
                             ) {
-                                Icon(
-                                    imageVector = toolIcon(tab),
-                                    contentDescription = tab.label,
-                                    tint = if (selected) Color.White else accent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            if (selected) {
                                 Text(
-                                    "ACTIVE",
+                                    "Clock Active",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = glass.accentColor,
-                                    fontWeight = FontWeight.ExtraBold
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
                         }
+                    }
+                }
+
+                FitnessToolTab.entries.chunked(2).forEachIndexed { rowIdx, pair ->
+                    item(key = "tool_deck_row_$rowIdx") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            pair.forEach { entry ->
+                                val accent = toolAccent(entry)
+                                val taglineText = if (entry == FitnessToolTab.TIMER && isClockActive) "Running now" else entry.tagline
+                                GlassCard(
+                                    accentBorder = if (entry == FitnessToolTab.TIMER && isClockActive) accent else null,
+                                    onClick = { activeTool = entry },
+                                    contentPadding = 14.dp,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(glass.innerWellBg),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = toolIcon(entry),
+                                                contentDescription = entry.label,
+                                                tint = accent,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Text(
+                                            "Open →",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = accent,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Text(
+                                        entry.label,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        taglineText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (entry == FitnessToolTab.TIMER && isClockActive) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (pair.size == 1) {
+                                Box(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Exclusive Focused Single-Tool Header (Zero sibling cards above/below)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = glass.innerWellBg,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.clickable { activeTool = null }
+                    ) {
+                        Text(
+                            "← All Tools",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = glass.accentColor,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         Text(
                             tab.label,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            taglineText,
+                            tab.tagline,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (tab == FitnessToolTab.TIMER && isClockActive) glass.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                }
-            }
-        }
 
-        AnimatedContent(
-            targetState = activeTool,
-            transitionSpec = {
-                (fadeIn(animationSpec = tween(180)) +
-                    slideInVertically(animationSpec = tween(180)) { it / 28 }) togetherWith
-                    fadeOut(animationSpec = tween(110))
-            },
-            label = "tools_hub_switcher",
-            modifier = Modifier.weight(1f).fillMaxWidth()
-        ) { tab ->
-            when (tab) {
-                FitnessToolTab.PACE -> PaceCalculatorContent()
-                FitnessToolTab.TIMER -> StopwatchTimerContent(
-                    embedded = true,
-                    stopwatch = stopwatch,
-                    timer = timer,
-                    clockSettings = clockSettings,
-                    onToggleStopwatch = onToggleStopwatch,
-                    onLapStopwatch = onLapStopwatch,
-                    onResetStopwatch = onResetStopwatch,
-                    onSelectTimerPreset = onSelectTimerPreset,
-                    onAdjustTimerSeconds = onAdjustTimerSeconds,
-                    onToggleTimer = onToggleTimer,
-                    onMarkTimerFinished = onMarkTimerFinished,
-                    onDismissTimerAlert = onDismissTimerAlert,
-                    onResetTimer = onResetTimer,
-                    onSetClockTheme = onSetClockTheme,
-                    onSetSfxEnabled = onSetSfxEnabled,
-                    onSetCountdownBeep = onSetCountdownBeep,
-                    onSetAlarmSound = onSetAlarmSound,
-                    onStopAlarmAudio = onStopAlarmAudio
-                )
-                FitnessToolTab.CADENCE -> CadencePacerContent()
-                FitnessToolTab.READINESS -> ReadinessAcwrContent(profile = profile, workouts = workouts)
-                FitnessToolTab.HIIT -> HiitBuilderContent(
-                    profile = profile,
-                    onLoadToTimer = { durationMs ->
-                        onSelectTimerPreset(durationMs)
-                        activeTool = FitnessToolTab.TIMER
+                    if (isClockActive && tab != FitnessToolTab.TIMER) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = glass.accentSoftBg,
+                            border = BorderStroke(1.dp, glass.accentColor),
+                            modifier = Modifier.clickable { activeTool = FitnessToolTab.TIMER }
+                        ) {
+                            Text(
+                                "Timer",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = glass.accentColor,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    } else {
+                        Box(modifier = Modifier.width(64.dp))
                     }
-                )
-                FitnessToolTab.BMI -> BmiCalculatorContent(
-                    embedded = true,
-                    activeProfile = profile
-                )
-                FitnessToolTab.MACROS -> MacroPlannerContent(profile = profile)
-                FitnessToolTab.ZONES -> HeartRateAnd1RmContent(profile = profile)
-                FitnessToolTab.VO2 -> Vo2MaxContent(profile = profile)
-                FitnessToolTab.HYDRATION -> BodyHydrationContent(profile = profile)
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    when (tab) {
+                        FitnessToolTab.PACE -> PaceCalculatorContent()
+                        FitnessToolTab.TIMER -> StopwatchTimerContent(
+                            embedded = true,
+                            stopwatch = stopwatch,
+                            timer = timer,
+                            clockSettings = clockSettings,
+                            onToggleStopwatch = onToggleStopwatch,
+                            onLapStopwatch = onLapStopwatch,
+                            onResetStopwatch = onResetStopwatch,
+                            onSelectTimerPreset = onSelectTimerPreset,
+                            onAdjustTimerSeconds = onAdjustTimerSeconds,
+                            onToggleTimer = onToggleTimer,
+                            onMarkTimerFinished = onMarkTimerFinished,
+                            onDismissTimerAlert = onDismissTimerAlert,
+                            onResetTimer = onResetTimer,
+                            onSetClockTheme = onSetClockTheme,
+                            onSetSfxEnabled = onSetSfxEnabled,
+                            onSetCountdownBeep = onSetCountdownBeep,
+                            onSetAlarmSound = onSetAlarmSound,
+                            onSetTickSound = onSetTickSound,
+                            onStopAlarmAudio = onStopAlarmAudio,
+                            onBack = { activeTool = null }
+                        )
+                        FitnessToolTab.CADENCE -> CadencePacerContent()
+                        FitnessToolTab.READINESS -> ReadinessAcwrContent(profile = profile, workouts = workouts)
+                        FitnessToolTab.HIIT -> HiitBuilderContent(
+                            profile = profile,
+                            onLoadToTimer = { durationMs ->
+                                onSelectTimerPreset(durationMs)
+                                activeTool = FitnessToolTab.TIMER
+                            }
+                        )
+                        FitnessToolTab.BMI -> BmiCalculatorContent(
+                            embedded = true,
+                            activeProfile = profile
+                        )
+                        FitnessToolTab.MACROS -> MacroPlannerContent(profile = profile)
+                        FitnessToolTab.ZONES -> HeartRateAnd1RmContent(profile = profile)
+                        FitnessToolTab.VO2 -> Vo2MaxContent(profile = profile)
+                        FitnessToolTab.HYDRATION -> BodyHydrationContent(profile = profile)
+                    }
+                }
             }
         }
     }

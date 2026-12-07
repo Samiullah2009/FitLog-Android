@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -18,6 +19,16 @@ enum class ClockThemeStyle(val label: String, val subtitle: String) {
     ANALOG("Analog", "Classic chronograph dial"),
     DIGITAL("Digital", "Crisp precision numeric"),
     LIQUID_RING("Liquid Ring", "Luminous glass halo")
+}
+
+enum class TickSoundId(val title: String, val tagline: String) {
+    OFF("Off", "Silent chronograph seconds"),
+    MECHANICAL_WATCH("Mechanical Watch", "Crisp tick-tock escapement"),
+    QUARTZ_CHRONO("Quartz Chrono", "Sharp Swiss step pulse"),
+    SOFT_WOOD("Soft Woodblock", "Warm acoustic tempo tap"),
+    DIGITAL_PIP("Digital Micro-Pip", "Clean short quartz pip"),
+    TACTILE_CLICK("Tactile Switch", "Crisp hardware detent click"),
+    ANALOG_SUBTICK("Analog Pendulum", "Studio alternating pendulum")
 }
 
 enum class AlarmSoundId(val title: String, val tagline: String) {
@@ -66,6 +77,44 @@ object SoundEffectsEngine {
 
     @Volatile
     private var activeAlarmTrack: AudioTrack? = null
+
+    private val tickPcmCache = ConcurrentHashMap<Pair<TickSoundId, Boolean>, ShortArray>()
+
+    fun playTick(style: TickSoundId, isAltBeat: Boolean = false, enabled: Boolean = true) {
+        if (!enabled || style == TickSoundId.OFF) return
+        scope.launch {
+            val pcm = tickPcmCache.getOrPut(style to isAltBeat) {
+                buildTickBuffer(style, isAltBeat)
+            }
+            playPcmOneShot(pcm, isAlarm = false)
+        }
+    }
+
+    private fun buildTickBuffer(style: TickSoundId, isAltBeat: Boolean): ShortArray {
+        val notes = when (style) {
+            TickSoundId.OFF -> emptyList()
+            TickSoundId.MECHANICAL_WATCH -> listOf(
+                ToneNote(0.0, 0.018, if (isAltBeat) 1820.0 else 2240.0, if (isAltBeat) 1200.0 else 1480.0, amp = 0.28, harmonic2 = 0.45),
+                ToneNote(0.0, 0.010, if (isAltBeat) 420.0 else 520.0, amp = 0.16)
+            )
+            TickSoundId.QUARTZ_CHRONO -> listOf(
+                ToneNote(0.0, 0.022, if (isAltBeat) 2750.0 else 3100.0, 2100.0, amp = 0.24, harmonic2 = 0.22)
+            )
+            TickSoundId.SOFT_WOOD -> listOf(
+                ToneNote(0.0, 0.036, if (isAltBeat) 880.0 else 1040.0, if (isAltBeat) 790.0 else 920.0, amp = 0.30, harmonic2 = 0.14)
+            )
+            TickSoundId.DIGITAL_PIP -> listOf(
+                ToneNote(0.0, 0.026, if (isAltBeat) 1320.0 else 1560.0, amp = 0.22)
+            )
+            TickSoundId.TACTILE_CLICK -> listOf(
+                ToneNote(0.0, 0.016, if (isAltBeat) 1600.0 else 1920.0, 950.0, amp = 0.30, harmonic2 = 0.35)
+            )
+            TickSoundId.ANALOG_SUBTICK -> listOf(
+                ToneNote(0.0, 0.028, if (isAltBeat) 1180.0 else 1480.0, if (isAltBeat) 860.0 else 1120.0, amp = 0.28, harmonic2 = 0.25)
+            )
+        }
+        return renderNotes(notes, totalSec = 0.048)
+    }
 
     fun playSfx(kind: SfxKind, enabled: Boolean = true) {
         if (!enabled) return

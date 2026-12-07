@@ -27,6 +27,7 @@ import com.pacelog.fitness.domain.ReportPeriod
 import com.pacelog.fitness.domain.ReportSummary
 import com.pacelog.fitness.domain.SfxKind
 import com.pacelog.fitness.domain.SoundEffectsEngine
+import com.pacelog.fitness.domain.TickSoundId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -99,6 +100,7 @@ data class ClockSettingsState(
     val clockTheme: ClockThemeStyle = ClockThemeStyle.ANALOG,
     val sfxEnabled: Boolean = true,
     val countdownBeep: Boolean = true,
+    val tickSound: TickSoundId = TickSoundId.MECHANICAL_WATCH,
     val alarmSound: AlarmSoundId = AlarmSoundId.CRYSTAL_CHIME
 )
 
@@ -198,6 +200,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
 
     private fun loadClockSettings(): ClockSettingsState {
         val themeName = prefs.getString(KEY_CLOCK_THEME, ClockThemeStyle.ANALOG.name)
+        val tickName = prefs.getString(KEY_TICK_SOUND, TickSoundId.MECHANICAL_WATCH.name)
         val alarmName = prefs.getString(KEY_ALARM_SOUND, AlarmSoundId.CRYSTAL_CHIME.name)
         val sfx = prefs.getBoolean(KEY_CLOCK_SFX, true)
         val beep = prefs.getBoolean(KEY_CLOCK_BEEP, true)
@@ -206,6 +209,8 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
                 ?: ClockThemeStyle.ANALOG,
             sfxEnabled = sfx,
             countdownBeep = beep,
+            tickSound = tickName?.let { runCatching { TickSoundId.valueOf(it) }.getOrNull() }
+                ?: TickSoundId.MECHANICAL_WATCH,
             alarmSound = alarmName?.let { runCatching { AlarmSoundId.valueOf(it) }.getOrNull() }
                 ?: AlarmSoundId.CRYSTAL_CHIME
         )
@@ -224,6 +229,14 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
     fun setCountdownBeep(enabled: Boolean) {
         _clockSettings.value = _clockSettings.value.copy(countdownBeep = enabled)
         prefs.edit().putBoolean(KEY_CLOCK_BEEP, enabled).apply()
+    }
+
+    fun setTickSound(sound: TickSoundId, preview: Boolean = false) {
+        _clockSettings.value = _clockSettings.value.copy(tickSound = sound)
+        prefs.edit().putString(KEY_TICK_SOUND, sound.name).apply()
+        if (preview && sound != TickSoundId.OFF) {
+            SoundEffectsEngine.playTick(sound, isAltBeat = false, enabled = true)
+        }
     }
 
     fun setAlarmSound(sound: AlarmSoundId, preview: Boolean = false) {
@@ -787,6 +800,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         private const val KEY_CLOCK_THEME = "clock_theme_v5"
         private const val KEY_CLOCK_SFX = "clock_sfx_enabled_v5"
         private const val KEY_CLOCK_BEEP = "clock_countdown_beep_v5"
+        private const val KEY_TICK_SOUND = "clock_tick_sound_v5"
         private const val KEY_ALARM_SOUND = "clock_alarm_sound_v5"
     }
 }

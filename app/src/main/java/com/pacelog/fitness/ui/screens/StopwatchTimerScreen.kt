@@ -52,13 +52,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pacelog.fitness.domain.AlarmSoundId
 import com.pacelog.fitness.domain.ClockThemeStyle
 import com.pacelog.fitness.domain.SfxKind
 import com.pacelog.fitness.domain.SoundEffectsEngine
+import com.pacelog.fitness.domain.TickSoundId
+import com.pacelog.fitness.ui.theme.MonoFontFamily
 import com.pacelog.fitness.ui.ClockSettingsState
 import com.pacelog.fitness.ui.StopwatchLap
 import com.pacelog.fitness.ui.StopwatchState
@@ -120,6 +121,7 @@ fun StopwatchTimerScreen(
     onSetSfxEnabled: (Boolean) -> Unit,
     onSetCountdownBeep: (Boolean) -> Unit,
     onSetAlarmSound: (AlarmSoundId, Boolean) -> Unit,
+    onSetTickSound: (TickSoundId, Boolean) -> Unit,
     onStopAlarmAudio: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -141,6 +143,7 @@ fun StopwatchTimerScreen(
         onSetSfxEnabled = onSetSfxEnabled,
         onSetCountdownBeep = onSetCountdownBeep,
         onSetAlarmSound = onSetAlarmSound,
+        onSetTickSound = onSetTickSound,
         onStopAlarmAudio = onStopAlarmAudio,
         onBack = onBack
     )
@@ -165,6 +168,7 @@ fun StopwatchTimerContent(
     onSetSfxEnabled: (Boolean) -> Unit,
     onSetCountdownBeep: (Boolean) -> Unit,
     onSetAlarmSound: (AlarmSoundId, Boolean) -> Unit,
+    onSetTickSound: (TickSoundId, Boolean) -> Unit,
     onStopAlarmAudio: () -> Unit,
     onBack: () -> Unit = {}
 ) {
@@ -174,29 +178,60 @@ fun StopwatchTimerContent(
     var mode by remember { mutableIntStateOf(if (timer.isRunning && !stopwatch.isRunning) 1 else 0) }
     var nowMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var lastCueSecond by remember { mutableIntStateOf(-1) }
+    var lastStopwatchTickSec by remember { mutableIntStateOf(-1) }
+    var lastTimerTickSec by remember { mutableIntStateOf(-1) }
     var showAlarmPicker by remember { mutableStateOf(false) }
+    var showTickPicker by remember { mutableStateOf(false) }
 
     // 60ms smooth sweep for running Analog mode, 100ms for Digital/Ring, 0% work when paused
     val tickMs = if (clockSettings.clockTheme == ClockThemeStyle.ANALOG) 60L else 100L
-    LaunchedEffect(stopwatch.isRunning, timer.isRunning, tickMs, clockSettings.sfxEnabled, clockSettings.countdownBeep) {
+    LaunchedEffect(
+        stopwatch.isRunning,
+        timer.isRunning,
+        tickMs,
+        clockSettings.sfxEnabled,
+        clockSettings.countdownBeep,
+        clockSettings.tickSound
+    ) {
         lastCueSecond = -1
+        lastStopwatchTickSec = -1
+        lastTimerTickSec = -1
         while (stopwatch.isRunning || timer.isRunning) {
             nowMs = SystemClock.elapsedRealtime()
+            if (stopwatch.isRunning) {
+                val swSec = (stopwatch.currentElapsedMs(nowMs) / 1000L).toInt()
+                if (swSec >= 1 && swSec != lastStopwatchTickSec) {
+                    lastStopwatchTickSec = swSec
+                    SoundEffectsEngine.playTick(clockSettings.tickSound, swSec % 2 == 1, enabled = true)
+                }
+            } else {
+                lastStopwatchTickSec = -1
+            }
+
             if (timer.isRunning) {
                 val remMs = timer.currentRemainingMs(nowMs)
                 if (remMs <= 0L) {
                     lastCueSecond = -1
+                    lastTimerTickSec = -1
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onMarkTimerFinished()
                 } else {
                     val wholeSec = ((remMs + 999L) / 1000L).toInt()
-                    if (wholeSec in 1..3 && wholeSec != lastCueSecond) {
+                    val isCue = wholeSec in 1..3 && clockSettings.sfxEnabled && clockSettings.countdownBeep
+                    if (isCue && wholeSec != lastCueSecond) {
                         lastCueSecond = wholeSec
-                        if (clockSettings.sfxEnabled && clockSettings.countdownBeep) {
-                            SoundEffectsEngine.playSfx(SfxKind.COUNTDOWN_PIP, enabled = true)
+                        SoundEffectsEngine.playSfx(SfxKind.COUNTDOWN_PIP, enabled = true)
+                    }
+                    if (wholeSec >= 1 && wholeSec != lastTimerTickSec) {
+                        lastTimerTickSec = wholeSec
+                        if (!isCue) {
+                            SoundEffectsEngine.playTick(clockSettings.tickSound, wholeSec % 2 == 1, enabled = true)
                         }
                     }
                 }
+            } else {
+                lastCueSecond = -1
+                lastTimerTickSec = -1
             }
             delay(tickMs)
         }
@@ -289,7 +324,7 @@ fun StopwatchTimerContent(
                     }
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -318,8 +353,26 @@ fun StopwatchTimerContent(
                             label = { Text("3-2-1 Beep", maxLines = 1, softWrap = false) }
                         )
                         FilterChip(
+                            selected = showTickPicker || clockSettings.tickSound != TickSoundId.OFF,
+                            onClick = {
+                                showTickPicker = !showTickPicker
+                                if (showTickPicker) showAlarmPicker = false
+                            },
+                            label = {
+                                Text(
+                                    "Tick: ${clockSettings.tickSound.title}",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        )
+                        FilterChip(
                             selected = showAlarmPicker,
-                            onClick = { showAlarmPicker = !showAlarmPicker },
+                            onClick = {
+                                showAlarmPicker = !showAlarmPicker
+                                if (showAlarmPicker) showTickPicker = false
+                            },
                             leadingIcon = {
                                 Icon(
                                     imageVector = FitLogIcons.Bell,
@@ -334,9 +387,75 @@ fun StopwatchTimerContent(
                                     softWrap = false,
                                     fontWeight = FontWeight.SemiBold
                                 )
-                            },
-                            modifier = Modifier.weight(1f)
+                            }
                         )
+                    }
+
+                    AnimatedVisibility(visible = showTickPicker) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Tick-Tick Sound (Stopwatch & Timer)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                TextButton(
+                                    onClick = { showTickPicker = false },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Done", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            TickSoundId.entries.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    pair.forEach { tick ->
+                                        val selected = clockSettings.tickSound == tick
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (selected) glass.accentSoftBg else glass.innerWellBg,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .border(
+                                                    width = if (selected) 1.5.dp else 1.dp,
+                                                    color = if (selected) glass.accentColor else MaterialTheme.colorScheme.outline,
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                                .clickable { onSetTickSound(tick, true) }
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    tick.title,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (selected) glass.accentColor else MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1
+                                                )
+                                                Text(
+                                                    tick.tagline,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (pair.size == 1) {
+                                        Box(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     AnimatedVisibility(visible = showAlarmPicker) {
@@ -831,7 +950,7 @@ private fun AnalogChronographClockFace(
                 Text(
                     text = primaryReadout,
                     style = MaterialTheme.typography.titleMedium,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = MonoFontFamily,
                     fontWeight = FontWeight.ExtraBold,
                     color = if (isRunning) accentColor else onSurfaceColor,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -875,7 +994,7 @@ private fun DigitalClockFace(
         Text(
             text = primaryReadout,
             style = MaterialTheme.typography.displayLarge,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = MonoFontFamily,
             fontWeight = FontWeight.Black,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -932,7 +1051,7 @@ private fun LiquidRingClockFace(
             Text(
                 text = primaryReadout,
                 style = MaterialTheme.typography.displayMedium,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = MonoFontFamily,
                 fontWeight = FontWeight.Bold
             )
             Text(

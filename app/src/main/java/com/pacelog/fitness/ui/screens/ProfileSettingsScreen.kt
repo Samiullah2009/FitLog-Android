@@ -71,6 +71,7 @@ import com.pacelog.fitness.domain.ClockThemeStyle
 import com.pacelog.fitness.domain.FitnessCalculations
 import com.pacelog.fitness.domain.FitnessTools
 import com.pacelog.fitness.domain.PdfReportGenerator
+import com.pacelog.fitness.domain.TickSoundId
 import com.pacelog.fitness.ui.ClockSettingsState
 import com.pacelog.fitness.ui.components.FitLogIcons
 import com.pacelog.fitness.ui.components.GlassCard
@@ -121,6 +122,7 @@ fun ProfileSettingsScreen(
     onSetSfxEnabled: (Boolean) -> Unit,
     onSetCountdownBeep: (Boolean) -> Unit,
     onSetAlarmSound: (AlarmSoundId, Boolean) -> Unit,
+    onSetTickSound: (TickSoundId, Boolean) -> Unit,
     onOpenBmiCalculator: () -> Unit,
     onExportJson: () -> String,
     onExportCsv: () -> String,
@@ -920,6 +922,48 @@ fun ProfileSettingsScreen(
                                         label = { Text(if (clockSettings.countdownBeep) "3-2-1 Beep On" else "3-2-1 Beep Off", maxLines = 1, softWrap = false) },
                                         modifier = Modifier.weight(1f)
                                     )
+                                }
+                                Text("Tick-Tick Sound (tap to select & preview)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                TickSoundId.entries.chunked(2).forEach { pair ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        pair.forEach { tick ->
+                                            val selected = clockSettings.tickSound == tick
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (selected) glass.accentSoftBg else glass.innerWellBg,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .border(
+                                                        width = if (selected) 1.5.dp else 1.dp,
+                                                        color = if (selected) glass.accentColor else MaterialTheme.colorScheme.outline,
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    )
+                                                    .clickable { onSetTickSound(tick, true) }
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Text(
+                                                        tick.title,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (selected) glass.accentColor else MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1
+                                                    )
+                                                    Text(
+                                                        tick.tagline,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (pair.size == 1) {
+                                            Box(modifier = Modifier.weight(1f))
+                                        }
+                                    }
                                 }
                                 Text("Timer Alarm Tone (tap to select & preview)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 AlarmSoundId.entries.chunked(2).forEach { pair ->

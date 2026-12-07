@@ -1,5 +1,6 @@
 package com.pacelog.fitness.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +21,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -26,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,11 +71,16 @@ fun ScheduleScreen(
     val coroutineScope = rememberCoroutineScope()
 
     var activeSchedule by remember { mutableIntStateOf(1) } // 1 = 25-Day Plan, 2 = 24-Day Plan
+    var focusedDay by remember { mutableStateOf<Int?>(null) }
     var selectedPhase by remember { mutableIntStateOf(0) }
     var selectedPhase2 by remember { mutableIntStateOf(0) }
     var showBenchmarks by remember { mutableStateOf(false) }
     var showStrategy by remember { mutableStateOf(false) }
     var showBreathingGuide by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = focusedDay != null) {
+        focusedDay = null
+    }
 
     val visibleDays = remember(selectedPhase) {
         if (selectedPhase == 0) ScheduleData.days
@@ -86,14 +96,146 @@ fun ScheduleScreen(
     val doneCount2 = remember(completedSchedule2Days) { completedSchedule2Days.count { it in 1..24 } }
     val progressFraction2 = remember(doneCount2) { doneCount2 / ScheduleData.days2.size.toFloat() }
 
-    fun jumpToDayIndex(targetDay: Int) {
-        val visibleList = if (activeSchedule == 1) visibleDays else visibleDays2
-        val dayPos = visibleList.indexOfFirst { it.day == targetDay }
-        if (dayPos >= 0) {
-            // Fixed items before day items: Plan cards(0), Hero(1), Accordion(2), Phase cards(3), Day-jump strip(4)
-            val lazyIndex = 5 + dayPos
-            coroutineScope.launch { listState.animateScrollToItem(lazyIndex) }
+    val activePlanList = if (activeSchedule == 1) ScheduleData.days else ScheduleData.days2
+    val focusedItem = focusedDay?.let { target -> activePlanList.find { it.day == target } }
+
+    if (focusedItem != null) {
+        val focusedIdx = activePlanList.indexOfFirst { it.day == focusedItem.day }
+        val prevDay = activePlanList.getOrNull(focusedIdx - 1)?.day
+        val nextDay = activePlanList.getOrNull(focusedIdx + 1)?.day
+        val isDone = if (activeSchedule == 1) {
+            completedDays.contains(focusedItem.day)
+        } else {
+            completedSchedule2Days.contains(focusedItem.day)
         }
+        val isCurrent = focusedItem.day == currentDayNumber
+        val toggleFocusedDay = {
+            if (activeSchedule == 1) onToggleDay(focusedItem.day)
+            else onToggleSchedule2Day(focusedItem.day)
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "focused_day_top_bar") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = glass.innerWellBg,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.clickable { focusedDay = null }
+                    ) {
+                        Text(
+                            "← All Days",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = glass.accentColor,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    Text(
+                        "Schedule #$activeSchedule · Day ${focusedItem.day}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = glass.innerWellBg,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .clickable(enabled = prevDay != null) {
+                                    prevDay?.let { focusedDay = it }
+                                }
+                        ) {
+                            Text(
+                                "‹",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (prevDay != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = glass.innerWellBg,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .clickable(enabled = nextDay != null) {
+                                    nextDay?.let { focusedDay = it }
+                                }
+                        ) {
+                            Text(
+                                "›",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (nextDay != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "focused_day_card") {
+                ScheduleDayCard(
+                    item = focusedItem,
+                    isDone = isDone,
+                    isCurrent = isCurrent,
+                    isDark = isDark,
+                    onOpenFocus = {},
+                    onToggle = toggleFocusedDay
+                )
+            }
+
+            item(key = "focused_day_actions") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onOpenStopwatchTimer,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            "Open Stopwatch & Timer for Day ${focusedItem.day}",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Button(
+                        onClick = toggleFocusedDay,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isDone) FitColors.BlueOutdoor else FitColors.EmeraldHero,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                    ) {
+                        Text(
+                            if (isDone) "Completed ✓ (Tap to Unmark)" else "Mark Day ${focusedItem.day} Completed",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+        return
     }
 
     LazyColumn(
@@ -120,7 +262,10 @@ fun ScheduleScreen(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { activeSchedule = 1 }
+                            .clickable {
+                                activeSchedule = 1
+                                focusedDay = null
+                            }
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -146,7 +291,10 @@ fun ScheduleScreen(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { activeSchedule = 2 }
+                            .clickable {
+                                activeSchedule = 2
+                                focusedDay = null
+                            }
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -424,7 +572,7 @@ fun ScheduleScreen(
                             border = BorderStroke(1.dp, if (isCur) Color.White else MaterialTheme.colorScheme.outline),
                             modifier = Modifier
                                 .width(64.dp)
-                                .clickable { jumpToDayIndex(d.day) }
+                                .clickable { focusedDay = d.day }
                         ) {
                             Column(
                                 modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
@@ -454,6 +602,7 @@ fun ScheduleScreen(
                     isDone = completedSchedule2Days.contains(item.day),
                     isCurrent = item.day == currentDayNumber,
                     isDark = isDark,
+                    onOpenFocus = { focusedDay = item.day },
                     onToggle = { onToggleSchedule2Day(item.day) }
                 )
             }
@@ -654,7 +803,7 @@ fun ScheduleScreen(
                             border = BorderStroke(1.dp, if (isCur) Color.White else MaterialTheme.colorScheme.outline),
                             modifier = Modifier
                                 .width(64.dp)
-                                .clickable { jumpToDayIndex(d.day) }
+                                .clickable { focusedDay = d.day }
                         ) {
                             Column(
                                 modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
@@ -684,6 +833,7 @@ fun ScheduleScreen(
                     isDone = completedDays.contains(item.day),
                     isCurrent = item.day == currentDayNumber,
                     isDark = isDark,
+                    onOpenFocus = { focusedDay = item.day },
                     onToggle = { onToggleDay(item.day) }
                 )
             }
@@ -763,6 +913,7 @@ private fun ScheduleDayCard(
     isDone: Boolean,
     isCurrent: Boolean,
     isDark: Boolean,
+    onOpenFocus: () -> Unit,
     onToggle: () -> Unit
 ) {
     val accentColor = when (item.category) {
@@ -797,7 +948,7 @@ private fun ScheduleDayCard(
         elevation = CardDefaults.cardElevation(0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle)
+            .clickable(onClick = onOpenFocus)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),

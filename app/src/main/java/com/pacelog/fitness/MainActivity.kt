@@ -112,7 +112,8 @@ class MainActivity : ComponentActivity() {
             val clockSettings by viewModel.clockSettings.collectAsState()
             var route by remember { mutableStateOf<ScreenRoute>(ScreenRoute.Tab(NavTab.DASHBOARD)) }
             var journalMode by remember { mutableIntStateOf(0) } // 0 = History, 1 = Reports & PDF
-            var selectedToolTab by remember { mutableStateOf(FitnessToolTab.PACE) }
+            var selectedToolTab by remember { mutableStateOf<FitnessToolTab?>(null) }
+            var toolDeckResetKey by remember { mutableIntStateOf(0) }
             var splashDone by remember { mutableStateOf(false) }
 
             val readyProfile = (profileState as? ProfileUiState.Ready)?.profile
@@ -210,7 +211,11 @@ class MainActivity : ComponentActivity() {
                                             )
                                             NavigationBarItem(
                                                 selected = currentTab == NavTab.TOOLS,
-                                                onClick = { route = ScreenRoute.Tab(NavTab.TOOLS) },
+                                                onClick = {
+                                                    selectedToolTab = null
+                                                    toolDeckResetKey += 1
+                                                    route = ScreenRoute.Tab(NavTab.TOOLS)
+                                                },
                                                 icon = { Icon(FitLogIcons.Tools, contentDescription = "Tools") },
                                                 label = { Text(if (isClockActive) "Tools •" else "Tools", maxLines = 1, softWrap = false) },
                                                 colors = navItemColors
@@ -256,6 +261,7 @@ class MainActivity : ComponentActivity() {
                                                 onSetSfxEnabled = { viewModel.setSfxEnabled(it) },
                                                 onSetCountdownBeep = { viewModel.setCountdownBeep(it) },
                                                 onSetAlarmSound = { s, p -> viewModel.setAlarmSound(s, p) },
+                                                onSetTickSound = { s, p -> viewModel.setTickSound(s, p) },
                                                 onStopAlarmAudio = { viewModel.stopAlarmAudio() },
                                                 onBack = { route = ScreenRoute.Tab(r.returnToTab) }
                                             )
@@ -428,6 +434,7 @@ class MainActivity : ComponentActivity() {
                                                 profile = activeProfile,
                                                 workouts = workouts,
                                                 initialTool = selectedToolTab,
+                                                deckResetKey = toolDeckResetKey,
                                                 stopwatch = stopwatchState,
                                                 timer = timerState,
                                                 clockSettings = clockSettings,
@@ -444,6 +451,7 @@ class MainActivity : ComponentActivity() {
                                                 onSetSfxEnabled = { viewModel.setSfxEnabled(it) },
                                                 onSetCountdownBeep = { viewModel.setCountdownBeep(it) },
                                                 onSetAlarmSound = { s, p -> viewModel.setAlarmSound(s, p) },
+                                                onSetTickSound = { s, p -> viewModel.setTickSound(s, p) },
                                                 onStopAlarmAudio = { viewModel.stopAlarmAudio() }
                                             )
                                             NavTab.PROFILE -> ProfileSettingsScreen(
@@ -468,6 +476,7 @@ class MainActivity : ComponentActivity() {
                                                 onSetSfxEnabled = { viewModel.setSfxEnabled(it) },
                                                 onSetCountdownBeep = { viewModel.setCountdownBeep(it) },
                                                 onSetAlarmSound = { s, p -> viewModel.setAlarmSound(s, p) },
+                                                onSetTickSound = { s, p -> viewModel.setTickSound(s, p) },
                                                 onOpenBmiCalculator = {
                                                     selectedToolTab = FitnessToolTab.BMI
                                                     route = ScreenRoute.Tab(NavTab.TOOLS)
