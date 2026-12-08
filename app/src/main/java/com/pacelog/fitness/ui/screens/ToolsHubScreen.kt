@@ -55,6 +55,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.pacelog.fitness.data.ActivityLevel
 import com.pacelog.fitness.data.BiologicalSex
 import com.pacelog.fitness.data.UserProfileEntity
@@ -555,6 +558,7 @@ private fun PaceCalculatorContent() {
 @Composable
 private fun CadencePacerContent() {
     val glass = LocalGlassPalette.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var spm by remember { mutableIntStateOf(178) }
     var strideCm by remember { mutableIntStateOf(118) }
     var breathMode by remember { mutableStateOf("3:2") }
@@ -566,19 +570,21 @@ private fun CadencePacerContent() {
     val cycleLen = if (breathMode == "3:2") 5 else 3
     val inhaleSteps = if (breathMode == "3:2") 3 else 2
 
-    LaunchedEffect(isRunning, analysis.stepIntervalMs, breathMode, soundEnabled) {
+    LaunchedEffect(lifecycleOwner, isRunning, analysis.stepIntervalMs, breathMode, soundEnabled) {
         if (!isRunning) return@LaunchedEffect
-        while (isActive) {
-            stepCount += 1
-            val posInCycle = ((stepCount - 1) % cycleLen)
-            val isAccent = posInCycle == 0 || posInCycle == inhaleSteps
-            if (soundEnabled) {
-                SoundEffectsEngine.playSfx(
-                    if (isAccent) SfxKind.CADENCE_ACCENT else SfxKind.CADENCE_BEAT,
-                    enabled = true
-                )
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive && isRunning) {
+                stepCount += 1
+                val posInCycle = ((stepCount - 1) % cycleLen)
+                val isAccent = posInCycle == 0 || posInCycle == inhaleSteps
+                if (soundEnabled) {
+                    SoundEffectsEngine.playSfx(
+                        if (isAccent) SfxKind.CADENCE_ACCENT else SfxKind.CADENCE_BEAT,
+                        enabled = true
+                    )
+                }
+                delay(analysis.stepIntervalMs)
             }
-            delay(analysis.stepIntervalMs)
         }
     }
 

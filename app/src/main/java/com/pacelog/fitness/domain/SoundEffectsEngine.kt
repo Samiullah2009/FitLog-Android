@@ -1,8 +1,10 @@
 package com.pacelog.fitness.domain
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.SoundPool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -10,6 +12,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.exp
@@ -62,15 +68,35 @@ private data class ToneNote(
 )
 
 /**
- * Lightweight zero-asset PCM AudioTrack synthesizer for Stopwatch/Timer SFX and 8 rich Alarm tones.
- * Allocates tiny short buffers only while actively playing and releases cleanly to avoid idle battery drain.
+ * Ultra-low-battery zero-asset PCM synthesizer.
+ * Uses a pooled SoundPool (~2KB cached WAV clips) for recurring ticks & UI SFX so seconds never churn AudioTrack IPC,
+ * auto-releases idle audio resources after 4s or immediately on app background (ON_STOP) for 0% idle drain.
  */
 object SoundEffectsEngine {
     private const val SAMPLE_RATE = 22050
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val poolLock = Any()
+
+    @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
+    private var soundPool: SoundPool? = null
+
+    @Volatile
+    private var pendingSampleId: Int = -1
+
+    @Volatile
+    private var idleReleaseJob: Job? = null
+
+    private val loadedSampleIds = ConcurrentHashMap<String, Int>()
+    private val loadingSampleKeys = ConcurrentHashMap.newKeySet<String>()
 
     @Volatile
     private var activeSfxTrack: AudioTrack? = null
+
+    @Volatile
+    private var sfxReleaseJob: Job? = null
 
     @Volatile
     private var activeAlarmJob: Job? = null
@@ -78,15 +104,15 @@ object SoundEffectsEngine {
     @Volatile
     private var activeAlarmTrack: AudioTrack? = null
 
-    private val tickPcmCache = ConcurrentHashMap<Pair<TickSoundId, Boolean>, ShortArray>()
+    fun init(context: Context) {
+        appContext = context.applicationContext
+    }
 
     fun playTick(style: TickSoundId, isAltBeat: Boolean = false, enabled: Boolean = true) {
         if (!enabled || style == TickSoundId.OFF) return
+        val key = "tick_${style.name}_${if (isAltBeat) 1 else 0}"
         scope.launch {
-            val pcm = tickPcmCache.getOrPut(style to isAltBeat) {
-                buildTickBuffer(style, isAltBeat)
-            }
-            playPcmOneShot(pcm, isAlarm = false)
+            playShortClip(key) { buildTickBuffer(style, isAltBeat) }
         }
     }
 
@@ -118,6 +144,13 @@ object SoundEffectsEngine {
 
     fun playSfx(kind: SfxKind, enabled: Boolean = true) {
         if (!enabled) return
+        val key = "sfx_${kind.name}"
+        scope.launch {
+            playShortClip(key) { buildSfxBuffer(kind) }
+        }
+    }
+
+    private fun buildSfxBuffer(kind: SfxKind): ShortArray {
         val notes = when (kind) {
             SfxKind.START -> listOf(
                 ToneNote(0.0, 0.075, 660.0, 880.0, amp = 0.34, harmonic2 = 0.15),
@@ -144,29 +177,132 @@ object SoundEffectsEngine {
             )
         }
         val dur = if (kind == SfxKind.CADENCE_BEAT || kind == SfxKind.CADENCE_ACCENT) 0.07 else 0.24
-        scope.launch {
-            val pcm = renderNotes(notes, totalSec = dur)
-            playPcmOneShot(pcm, isAlarm = false)
+        return renderNotes(notes, totalSec = dur)
+    }
+
+    private fun ensureSoundPoolLocked(): SoundPool {
+        soundPool?.let { return it }
+        val pool = SoundPool.Builder()
+            .setMaxStreams(2)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .build()
+        pool.setOnLoadCompleteListener { sp, sampleId, status ->
+            if (status == 0 && pendingSampleId == sampleId) {
+                pendingSampleId = -1
+                runCatching { sp.play(sampleId, 1f, 1f, 1, 0, 1f) }
+            }
+        }
+        soundPool = pool
+        return pool
+    }
+
+    private fun scheduleIdlePoolRelease() {
+        idleReleaseJob?.cancel()
+        idleReleaseJob = scope.launch {
+            delay(4_500L)
+            releaseSoundPoolOnly()
+        }
+    }
+
+    private fun playShortClip(key: String, buildPcm: () -> ShortArray) {
+        val ctx = appContext
+        if (ctx == null) {
+            val pcm = buildPcm()
+            val durMs = ((pcm.size * 1000L) / SAMPLE_RATE).coerceAtLeast(50L)
+            playPcmOneShot(pcm, isAlarm = false, autoReleaseAfterMs = durMs + 90L)
+            return
+        }
+
+        val existingSampleId = loadedSampleIds[key]
+        val poolSnapshot = soundPool
+        if (existingSampleId != null && poolSnapshot != null && !loadingSampleKeys.contains(key)) {
+            scheduleIdlePoolRelease()
+            runCatching { poolSnapshot.play(existingSampleId, 1f, 1f, 1, 0, 1f) }
+            return
+        }
+
+        val wavFile = File(File(ctx.cacheDir, "sp_sfx").apply { mkdirs() }, "$key.wav")
+        if (!wavFile.exists() || wavFile.length() <= 44L) {
+            writeWavFile(wavFile, buildPcm())
+        }
+
+        synchronized(poolLock) {
+            val pool = ensureSoundPoolLocked()
+            val cachedId = loadedSampleIds[key]
+            if (cachedId != null && !loadingSampleKeys.contains(key)) {
+                scheduleIdlePoolRelease()
+                runCatching { pool.play(cachedId, 1f, 1f, 1, 0, 1f) }
+                return
+            }
+            if (loadingSampleKeys.add(key)) {
+                val sampleId = pool.load(wavFile.absolutePath, 1)
+                pendingSampleId = sampleId
+                loadedSampleIds[key] = sampleId
+                loadingSampleKeys.remove(key)
+            }
+        }
+        scheduleIdlePoolRelease()
+    }
+
+    private fun writeWavFile(file: File, pcm: ShortArray) {
+        val dataBytes = pcm.size * 2
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(36 + dataBytes)
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16) // PCM chunk size
+            putShort(1) // PCM format
+            putShort(1) // Mono
+            putInt(SAMPLE_RATE)
+            putInt(SAMPLE_RATE * 2) // Byte rate
+            putShort(2) // Block align
+            putShort(16) // Bits per sample
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(dataBytes)
+        }.array()
+
+        val sampleBytes = ByteArray(dataBytes)
+        for (i in pcm.indices) {
+            val v = pcm[i].toInt()
+            sampleBytes[i * 2] = (v and 0xFF).toByte()
+            sampleBytes[i * 2 + 1] = ((v ushr 8) and 0xFF).toByte()
+        }
+
+        runCatching {
+            FileOutputStream(file).use { out ->
+                out.write(header)
+                out.write(sampleBytes)
+            }
         }
     }
 
     fun previewAlarm(sound: AlarmSoundId) {
         stopAlarm()
         activeAlarmJob = scope.launch {
-            val (pcm, _) = buildAlarmBuffer(sound)
-            playPcmOneShot(pcm, isAlarm = true)
+            val (pcm, durMs) = buildAlarmBuffer(sound)
+            playPcmOneShot(pcm, isAlarm = true, autoReleaseAfterMs = durMs + 160L)
         }
     }
 
     fun startAlarmLoop(sound: AlarmSoundId) {
         stopAlarm()
         activeAlarmJob = scope.launch {
-            val (pcm, durationMs) = buildAlarmBuffer(sound)
-            val startedAt = System.currentTimeMillis()
-            // Play up to 16 seconds automatically, or until user dismisses
-            while (isActive && System.currentTimeMillis() - startedAt < 16_000L) {
-                playPcmOneShot(pcm, isAlarm = true)
-                delay((durationMs + 280L).coerceAtLeast(700L))
+            try {
+                val (pcm, durationMs) = buildAlarmBuffer(sound)
+                val startedAt = System.currentTimeMillis()
+                // Play up to 16 seconds automatically, or until user dismisses
+                while (isActive && System.currentTimeMillis() - startedAt < 16_000L) {
+                    playPcmOneShot(pcm, isAlarm = true, autoReleaseAfterMs = durationMs + 120L)
+                    delay((durationMs + 280L).coerceAtLeast(700L))
+                }
+            } finally {
+                releaseAlarmTrackOnly()
             }
         }
     }
@@ -174,6 +310,47 @@ object SoundEffectsEngine {
     fun stopAlarm() {
         activeAlarmJob?.cancel()
         activeAlarmJob = null
+        releaseAlarmTrackOnly()
+    }
+
+    /**
+     * Releases all cached audio HAL sessions when the app goes to background (ON_STOP) so idle drain drops to 0%.
+     */
+    fun releaseTransientAudio() {
+        stopAlarm()
+        sfxReleaseJob?.cancel()
+        sfxReleaseJob = null
+        releaseSfxTrackOnly()
+        releaseSoundPoolOnly()
+    }
+
+    private fun releaseSoundPoolOnly() {
+        idleReleaseJob?.cancel()
+        idleReleaseJob = null
+        synchronized(poolLock) {
+            pendingSampleId = -1
+            loadedSampleKeysSafeClear()
+            runCatching { soundPool?.release() }
+            soundPool = null
+        }
+    }
+
+    private fun loadedSampleKeysSafeClear() {
+        loadedSampleIds.clear()
+        loadingSampleKeys.clear()
+    }
+
+    private fun releaseSfxTrackOnly() {
+        runCatching {
+            activeSfxTrack?.let { tr ->
+                if (tr.playState == AudioTrack.PLAYSTATE_PLAYING) tr.stop()
+                tr.release()
+            }
+        }
+        activeSfxTrack = null
+    }
+
+    private fun releaseAlarmTrackOnly() {
         runCatching {
             activeAlarmTrack?.let { tr ->
                 if (tr.playState == AudioTrack.PLAYSTATE_PLAYING) tr.stop()
@@ -258,16 +435,15 @@ object SoundEffectsEngine {
         }
     }
 
-    private fun playPcmOneShot(pcm: ShortArray, isAlarm: Boolean) {
+    private fun playPcmOneShot(pcm: ShortArray, isAlarm: Boolean, autoReleaseAfterMs: Long) {
         val byteCount = pcm.size * 2
         val usage = if (isAlarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
-        val contentType = if (isAlarm) AudioAttributes.CONTENT_TYPE_SONIFICATION else AudioAttributes.CONTENT_TYPE_SONIFICATION
         runCatching {
             val track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(usage)
-                        .setContentType(contentType)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                 )
                 .setAudioFormat(
@@ -282,25 +458,32 @@ object SoundEffectsEngine {
                 .build()
 
             if (isAlarm) {
-                activeAlarmTrack?.let { prev ->
-                    runCatching {
-                        if (prev.playState == AudioTrack.PLAYSTATE_PLAYING) prev.stop()
-                        prev.release()
-                    }
-                }
+                releaseAlarmTrackOnly()
                 activeAlarmTrack = track
             } else {
-                activeSfxTrack?.let { prev ->
-                    runCatching {
-                        if (prev.playState == AudioTrack.PLAYSTATE_PLAYING) prev.stop()
-                        prev.release()
-                    }
-                }
+                sfxReleaseJob?.cancel()
+                releaseSfxTrackOnly()
                 activeSfxTrack = track
             }
 
             track.write(pcm, 0, pcm.size)
             track.play()
+
+            if (!isAlarm) {
+                sfxReleaseJob = scope.launch {
+                    delay(autoReleaseAfterMs)
+                    if (activeSfxTrack === track) {
+                        releaseSfxTrackOnly()
+                    }
+                }
+            } else if (autoReleaseAfterMs > 0L) {
+                scope.launch {
+                    delay(autoReleaseAfterMs)
+                    if (activeAlarmTrack === track) {
+                        releaseAlarmTrackOnly()
+                    }
+                }
+            }
         }
     }
 }
