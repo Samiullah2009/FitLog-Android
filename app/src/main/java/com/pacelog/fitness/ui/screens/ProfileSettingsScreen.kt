@@ -1,8 +1,11 @@
 package com.pacelog.fitness.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -127,7 +130,10 @@ fun ProfileSettingsScreen(
     onOpenBmiCalculator: () -> Unit,
     onExportJson: () -> String,
     onExportCsv: () -> String,
-    onRestoreBackup: (BackupPayload) -> Unit
+    onRestoreBackup: (BackupPayload) -> Unit,
+    lastSyncAt: String? = null,
+    onPrepareSyncBundle: (((Result<File>) -> Unit) -> Unit)? = null,
+    onMergeSyncBundle: ((String, (Result<String>) -> Unit) -> Unit)? = null
 ) {
     val glass = LocalGlassPalette.current
     val context = LocalContext.current
@@ -233,6 +239,20 @@ fun ProfileSettingsScreen(
                 status = "Restored ${it.workouts.size} workout(s) to ${profile.profileName}."
             }.onFailure {
                 status = "Invalid backup JSON file."
+            }
+        }
+    }
+
+    val syncBundleImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null && onMergeSyncBundle != null) {
+            val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
+            onMergeSyncBundle(text) { result ->
+                accountStatus = result.fold(
+                    onSuccess = { it },
+                    onFailure = { "Invalid sync bundle JSON file." }
+                )
             }
         }
     }
@@ -569,6 +589,91 @@ fun ProfileSettingsScreen(
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
+                                }
+                            }
+                        }
+
+                        if (onPrepareSyncBundle != null && onMergeSyncBundle != null) {
+                            item(key = "wireless_sync_card") {
+                                GlassCard(accentBorder = glass.accentColor) {
+                                    Text(
+                                        "Wireless Multi-Device Sync",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "Send all profiles, workouts, schedules, and settings wirelessly via Quick Share, Bluetooth, or Wi-Fi Direct — zero background battery drain.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (!lastSyncAt.isNullOrBlank()) {
+                                        Text(
+                                            "Last synced: ${lastSyncAt.take(19).replace('T', ' ')}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = glass.accentColor,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Button(
+                                            onClick = {
+                                                onPrepareSyncBundle { result ->
+                                                    result.onSuccess { file ->
+                                                        val uri = FileProvider.getUriForFile(
+                                                            context,
+                                                            "${context.packageName}.fileprovider",
+                                                            file
+                                                        )
+                                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                                            type = "application/json"
+                                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                                            putExtra(Intent.EXTRA_SUBJECT, "StridePulse Wireless Sync Bundle")
+                                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                        }
+                                                        context.startActivity(
+                                                            Intent.createChooser(sendIntent, "Send Sync Bundle Wirelessly")
+                                                        )
+                                                        accountStatus = "Sync bundle ready to send."
+                                                    }.onFailure {
+                                                        accountStatus = "Unable to prepare sync bundle."
+                                                    }
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = FitColors.EmeraldHero,
+                                                contentColor = Color.White
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                        ) {
+                                            Text("Send Sync", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { syncBundleImportLauncher.launch(arrayOf("application/json", "*/*")) },
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                        ) {
+                                            Text("Receive & Merge", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                                        }
+                                    }
+                                    if (accountStatus.isNotEmpty()) {
+                                        Text(
+                                            accountStatus,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = glass.accentColor,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    Text(
+                                        "For automatic cloud sync across phones & PCs, sign in on the StridePulse Web app and tap Sync.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }

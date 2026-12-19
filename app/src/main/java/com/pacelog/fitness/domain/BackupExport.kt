@@ -1,5 +1,6 @@
 package com.pacelog.fitness.domain
 
+import com.pacelog.fitness.data.AccountEntity
 import com.pacelog.fitness.data.UserProfileEntity
 import com.pacelog.fitness.data.WorkoutEntity
 import com.pacelog.fitness.data.migrateLegacyWorkout
@@ -17,8 +18,37 @@ data class BackupPayload(
     val workouts: List<WorkoutEntity> = emptyList()
 )
 
+@Serializable
+data class SyncScheduleEntry(
+    val profileId: String,
+    val plan1Days: List<Int> = emptyList(),
+    val plan2Days: List<Int> = emptyList()
+)
+
+@Serializable
+data class SyncBundlePayload(
+    val schemaVersion: Int = 5,
+    val bundleType: String = "stridepulse_sync_bundle",
+    val exportedAt: String = Instant.now().toString(),
+    val app: String = "StridePulse",
+    val accounts: List<AccountEntity> = emptyList(),
+    val profiles: List<UserProfileEntity> = emptyList(),
+    val workouts: List<WorkoutEntity> = emptyList(),
+    val schedules: List<SyncScheduleEntry> = emptyList(),
+    val clockTheme: String = "ANALOG",
+    val tickSound: String = "MECHANICAL_WATCH",
+    val alarmSound: String = "CRYSTAL_CHIME",
+    val sfxEnabled: Boolean = true,
+    val countdownBeep: Boolean = true
+)
+
 object BackupExport {
     private val json = Json {
+        prettyPrint = false
+        ignoreUnknownKeys = true
+    }
+
+    private val prettyJson = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
     }
@@ -27,7 +57,7 @@ object BackupExport {
         val sorted = workouts.map { migrateLegacyWorkout(it) }
             .sortedBy { it.date }
             .mapIndexed { idx, w -> w.copy(dayNumber = idx + 1) }
-        return json.encodeToString(BackupPayload(profile = profile, workouts = sorted))
+        return prettyJson.encodeToString(BackupPayload(profile = profile, workouts = sorted))
     }
 
     fun importJson(raw: String): Result<BackupPayload> = runCatching {
@@ -38,6 +68,27 @@ object BackupExport {
             .sortedBy { it.date }
             .mapIndexed { idx, w -> w.copy(dayNumber = idx + 1) }
         payload.copy(workouts = reindexed)
+    }
+
+    fun exportSyncBundle(bundle: SyncBundlePayload): String {
+        return json.encodeToString(bundle)
+    }
+
+    fun importSyncBundleOrBackup(raw: String): Result<SyncBundlePayload> = runCatching {
+        if (raw.contains("stridepulse_sync_bundle")) {
+            val parsed = json.decodeFromString<SyncBundlePayload>(raw)
+            parsed.copy(workouts = parsed.workouts.map { migrateLegacyWorkout(it) })
+        } else {
+            val legacy = json.decodeFromString<BackupPayload>(raw)
+            val profList = legacy.profile?.let { listOf(it) } ?: emptyList()
+            SyncBundlePayload(
+                schemaVersion = legacy.schemaVersion,
+                bundleType = "stridepulse_sync_bundle",
+                exportedAt = legacy.exportedAt,
+                profiles = profList,
+                workouts = legacy.workouts.map { migrateLegacyWorkout(it) }
+            )
+        }
     }
 
     fun exportCsv(workouts: List<WorkoutEntity>, weightKg: Double = 70.0): String {

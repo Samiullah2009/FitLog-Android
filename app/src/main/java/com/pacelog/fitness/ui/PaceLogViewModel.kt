@@ -27,7 +27,10 @@ import com.pacelog.fitness.domain.ReportPeriod
 import com.pacelog.fitness.domain.ReportSummary
 import com.pacelog.fitness.domain.SfxKind
 import com.pacelog.fitness.domain.SoundEffectsEngine
+import com.pacelog.fitness.domain.SyncBundlePayload
+import com.pacelog.fitness.domain.SyncScheduleEntry
 import com.pacelog.fitness.domain.TickSoundId
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -190,6 +193,9 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
 
     private val _clockSettings = MutableStateFlow(loadClockSettings())
     val clockSettings: StateFlow<ClockSettingsState> = _clockSettings.asStateFlow()
+
+    private val _lastSyncAt = MutableStateFlow(prefs.getString(KEY_LAST_SYNC_AT, null))
+    val lastSyncAt: StateFlow<String?> = _lastSyncAt.asStateFlow()
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -784,6 +790,134 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         return BackupExport.exportCsv(workouts.value, wKg)
     }
 
+    fun prepareSyncBundleFile(context: Context, onReady: (Result<File>) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val allAccounts = accountDao.getAllAccounts()
+                    val allProfiles = allAccounts.flatMap { profileDao.getProfilesForAccount(it.id) }
+                    val allWorkouts = allProfiles.flatMap { workoutDao.getAllWorkoutsForProfileAsc(it.id) }
+                        .map { migrateLegacyWorkout(it) }
+                    val allSchedules = allProfiles.map { prof ->
+                        SyncScheduleEntry(
+                            profileId = prof.id,
+                            plan1Days = loadCompletedPlanDays(scheduleKey(1, prof.id)).sorted(),
+                            plan2Days = loadCompletedPlanDays(scheduleKey(2, prof.id)).sorted()
+                        )
+                    }
+                    val cs = _clockSettings.value
+                    val nowIso = Instant.now().toString()
+                    val bundle = SyncBundlePayload(
+                        exportedAt = nowIso,
+                        accounts = allAccounts,
+                        profiles = allProfiles,
+                        workouts = allWorkouts,
+                        schedules = allSchedules,
+                        clockTheme = cs.clockTheme.name,
+                        tickSound = cs.tickSound.name,
+                        alarmSound = cs.alarmSound.name,
+                        sfxEnabled = cs.sfxEnabled,
+                        countdownBeep = cs.countdownBeep
+                    )
+                    val encoded = BackupExport.exportSyncBundle(bundle)
+                    val dir = File(context.cacheDir, "sync").apply { mkdirs() }
+                    val outFile = File(dir, "stridepulse-sync.json")
+                    outFile.writeText(encoded)
+                    prefs.edit().putString(KEY_LAST_SYNC_AT, nowIso).apply()
+                    _lastSyncAt.value = nowIso
+                    outFile
+                }
+            }
+            onReady(result)
+        }
+    }
+
+    fun mergeIncomingSyncBundle(rawJson: String, onDone: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                BackupExport.importSyncBundleOrBackup(rawJson).map { bundle ->
+                    val existingAccs = accountDao.getAllAccounts().associateBy { it.id }
+                    bundle.accounts.forEach { incomingAcc ->
+                        val cur = existingAccs[incomingAcc.id]
+                        if (cur == null || incomingAcc.lastLoginAt >= cur.lastLoginAt) {
+                            accountDao.upsertAccount(incomingAcc)
+                        }
+                    }
+
+                    val fallbackAccId = _activeAccountId.value
+                        ?: bundle.accounts.firstOrNull()?.id
+                        ?: UserProfileEntity.DEFAULT_ACCOUNT_ID
+
+                    var mergedProfilesCount = 0
+                    bundle.profiles.forEach { incomingProf ->
+                        val cur = profileDao.getProfileById(incomingProf.id)
+                        if (cur == null || incomingProf.updatedAt >= cur.updatedAt) {
+                            val clean = incomingProf.copy(
+                                accountId = if (incomingProf.accountId.isBlank()) fallbackAccId else incomingProf.accountId
+                            )
+                            profileDao.upsertProfile(clean)
+                            mergedProfilesCount++
+                        }
+                    }
+
+                    val fallbackProfId = _activeProfileId.value
+                        ?: bundle.profiles.firstOrNull()?.id
+                        ?: UserProfileEntity.DEFAULT_PROFILE_ID
+
+                    val incomingByProfile = bundle.workouts.groupBy {
+                        if (it.profileId.isBlank()) fallbackProfId else it.profileId
+                    }
+                    var mergedWorkoutsCount = 0
+                    incomingByProfile.forEach { (pid, list) ->
+                        val existingMap = workoutDao.getAllWorkoutsForProfileAsc(pid)
+                            .map { migrateLegacyWorkout(it) }
+                            .associateBy { it.date }
+                            .toMutableMap()
+                        list.forEach { incomingW ->
+                            val cleanW = migrateLegacyWorkout(incomingW).copy(profileId = pid)
+                            val cur = existingMap[cleanW.date]
+                            if (cur == null || cleanW.updatedAt >= cur.updatedAt) {
+                                existingMap[cleanW.date] = cleanW
+                                mergedWorkoutsCount++
+                            }
+                        }
+                        val reindexed = existingMap.values
+                            .sortedBy { it.date }
+                            .mapIndexed { idx, w -> w.copy(dayNumber = idx + 1) }
+                        workoutDao.upsertAll(reindexed)
+                    }
+
+                    bundle.schedules.forEach { sch ->
+                        val merged1 = loadCompletedPlanDays(scheduleKey(1, sch.profileId)) + sch.plan1Days
+                        val merged2 = loadCompletedPlanDays(scheduleKey(2, sch.profileId)) + sch.plan2Days
+                        prefs.edit()
+                            .putStringSet(scheduleKey(1, sch.profileId), merged1.map { it.toString() }.toSet())
+                            .putStringSet(scheduleKey(2, sch.profileId), merged2.map { it.toString() }.toSet())
+                            .apply()
+                        if (sch.profileId == _activeProfileId.value) {
+                            _completedPlanDays.value = merged1
+                            _completedPlan2Days.value = merged2
+                        }
+                    }
+
+                    val activePid = _activeProfileId.value
+                    if (activePid != null) {
+                        profileDao.getProfileById(activePid)?.let { refreshed ->
+                            _profileState.value = ProfileUiState.Ready(refreshed)
+                        }
+                    }
+
+                    val nowIso = Instant.now().toString()
+                    prefs.edit().putString(KEY_LAST_SYNC_AT, nowIso).apply()
+                    _lastSyncAt.value = nowIso
+
+                    "Merged $mergedWorkoutsCount workout(s) & $mergedProfilesCount profile(s)."
+                }
+            }
+            onDone(result)
+        }
+    }
+
     companion object {
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_DOB = "profile_dob"
@@ -802,5 +936,6 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         private const val KEY_CLOCK_BEEP = "clock_countdown_beep_v5"
         private const val KEY_TICK_SOUND = "clock_tick_sound_v5"
         private const val KEY_ALARM_SOUND = "clock_alarm_sound_v5"
+        private const val KEY_LAST_SYNC_AT = "last_wireless_sync_at"
     }
 }

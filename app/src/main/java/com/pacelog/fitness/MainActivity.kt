@@ -109,6 +109,7 @@ class MainActivity : ComponentActivity() {
             val stopwatchState by viewModel.stopwatchState.collectAsState()
             val timerState by viewModel.timerState.collectAsState()
             val clockSettings by viewModel.clockSettings.collectAsState()
+            val lastSyncAt by viewModel.lastSyncAt.collectAsState()
             var route by remember { mutableStateOf<ScreenRoute>(ScreenRoute.Tab(NavTab.DASHBOARD)) }
             var journalMode by remember { mutableIntStateOf(0) } // 0 = History, 1 = Reports & PDF
             var selectedToolTab by remember { mutableStateOf<FitnessToolTab?>(null) }
@@ -487,7 +488,10 @@ class MainActivity : ComponentActivity() {
                                                 },
                                                 onExportJson = { viewModel.exportJson() },
                                                 onExportCsv = { viewModel.exportCsv() },
-                                                onRestoreBackup = { viewModel.restoreBackup(it) }
+                                                onRestoreBackup = { viewModel.restoreBackup(it) },
+                                                lastSyncAt = lastSyncAt,
+                                                onPrepareSyncBundle = { cb -> viewModel.prepareSyncBundleFile(this@MainActivity, cb) },
+                                                onMergeSyncBundle = { raw, cb -> viewModel.mergeIncomingSyncBundle(raw, cb) }
                                             )
                                         }
                                     }
