@@ -16,6 +16,10 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+-dontwarn javax.lang.model.**
+-dontwarn javax.annotation.processing.**
+-dontwarn com.google.auto.value.**
+-dontwarn autovalue.shaded.**
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);
     public static int v(...);
