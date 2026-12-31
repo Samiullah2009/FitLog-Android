@@ -314,7 +314,7 @@ private fun glassPaletteFor(isDark: Boolean, style: DarkPaletteStyle): GlassPale
 
 @Composable
 fun PaceLogTheme(
-    themeMode: ThemeMode = ThemeMode.DARK,
+    themeMode: ThemeMode = ThemeMode.LIGHT,
     darkPaletteStyle: DarkPaletteStyle = DarkPaletteStyle.OBSIDIAN_EMERALD,
     content: @Composable () -> Unit
 ) {

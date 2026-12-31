@@ -485,7 +485,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
                 sex = sex,
                 fitnessGoal = fitnessGoal,
                 activityLevel = activityLevel,
-                themeMode = ThemeMode.DARK,
+                themeMode = ThemeMode.LIGHT,
                 darkPalette = DarkPaletteStyle.OBSIDIAN_EMERALD,
                 updatedAt = Instant.now().toString()
             )
@@ -522,7 +522,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
                 sex = sex,
                 fitnessGoal = fitnessGoal,
                 activityLevel = activityLevel,
-                themeMode = current?.themeMode ?: ThemeMode.DARK,
+                themeMode = current?.themeMode ?: ThemeMode.LIGHT,
                 darkPalette = current?.darkPalette ?: DarkPaletteStyle.OBSIDIAN_EMERALD,
                 updatedAt = Instant.now().toString()
             )
@@ -733,7 +733,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         val h = prefs.getFloat(KEY_HEIGHT, -1f).toDouble()
         if (w <= 0 || h <= 0) return null
         val sexStr = prefs.getString(KEY_SEX, null)
-        val themeStr = prefs.getString(KEY_THEME, ThemeMode.DARK.name) ?: ThemeMode.DARK.name
+        val themeStr = prefs.getString(KEY_THEME, ThemeMode.LIGHT.name) ?: ThemeMode.LIGHT.name
         return UserProfileEntity(
             id = UserProfileEntity.DEFAULT_PROFILE_ID,
             accountId = UserProfileEntity.DEFAULT_ACCOUNT_ID,
@@ -742,7 +742,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
             weightKg = w,
             heightCm = h,
             sex = sexStr?.let { runCatching { BiologicalSex.valueOf(it) }.getOrNull() },
-            themeMode = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.DARK),
+            themeMode = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.LIGHT),
             updatedAt = prefs.getString(KEY_UPDATED_AT, Instant.now().toString()) ?: Instant.now().toString()
         )
     }
@@ -1041,7 +1041,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
                     profiles = allProfiles,
                     workouts = allWorkouts,
                     schedules = allSchedules,
-                    themeMode = currentProf?.themeMode ?: ThemeMode.DARK,
+                    themeMode = currentProf?.themeMode ?: ThemeMode.LIGHT,
                     darkPalette = currentProf?.darkPalette ?: DarkPaletteStyle.OBSIDIAN_EMERALD,
                     clockSettings = _clockSettings.value
                 )

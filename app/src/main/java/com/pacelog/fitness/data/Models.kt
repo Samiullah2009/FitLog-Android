@@ -190,7 +190,7 @@ data class UserProfileEntity(
     val neckCm: Double? = null,
     val hipCm: Double? = null,
     val bioNote: String? = null,
-    val themeMode: ThemeMode = ThemeMode.DARK,
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
     val darkPalette: DarkPaletteStyle = DarkPaletteStyle.OBSIDIAN_EMERALD,
     val updatedAt: String
 ) {
@@ -276,7 +276,7 @@ class FitnessTypeConverters {
     fun fromTheme(value: ThemeMode): String = value.name
 
     @TypeConverter
-    fun toTheme(value: String): ThemeMode = runCatching { ThemeMode.valueOf(value) }.getOrDefault(ThemeMode.DARK)
+    fun toTheme(value: String): ThemeMode = runCatching { ThemeMode.valueOf(value) }.getOrDefault(ThemeMode.LIGHT)
 
     @TypeConverter
     fun fromDarkPalette(value: DarkPaletteStyle): String = value.name

@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
             var splashDone by remember { mutableStateOf(false) }
 
             val readyProfile = (profileState as? ProfileUiState.Ready)?.profile
-            val activeTheme = readyProfile?.themeMode ?: ThemeMode.DARK
+            val activeTheme = readyProfile?.themeMode ?: ThemeMode.LIGHT
             val activeDarkPalette = readyProfile?.darkPalette ?: DarkPaletteStyle.OBSIDIAN_EMERALD
             val isClockActive = stopwatchState.isRunning || timerState.isRunning
 

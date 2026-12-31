@@ -3,6 +3,11 @@ package com.pacelog.fitness.ui.screens
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -918,72 +923,152 @@ private fun AnalogChronographClockFace(
     isRunning: Boolean,
     isCountdown: Boolean
 ) {
-    val surfaceColor = MaterialTheme.colorScheme.surface
+    val isDark = LocalIsDarkTheme.current
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
     val outlineColor = MaterialTheme.colorScheme.outline
 
-    val secondDeg = ((ms % 60_000L) / 60_000f) * 360f
+    var tickStepMode by remember { mutableStateOf(true) }
+
+    val totalWholeSec = (ms / 1000L).toInt()
+    val rawSecondDeg = ((ms % 60_000L) / 60_000f) * 360f
+    // Track monotonic stepped angle so wrapping 59 -> 0 ticks forward instead of spinning backward
+    val stepSecondDegTarget = if (isCountdown) {
+        ((ms + 999L) / 1000L).toInt() * 6f
+    } else {
+        totalWholeSec * 6f
+    }
+    val steppedAnimatedDeg by animateFloatAsState(
+        targetValue = stepSecondDegTarget,
+        animationSpec = if (isRunning) {
+            spring(dampingRatio = 0.48f, stiffness = 580f)
+        } else {
+            tween(durationMillis = 120)
+        },
+        label = "escapementTickStep"
+    )
+    val displaySecondDeg = if (tickStepMode) steppedAnimatedDeg else rawSecondDeg
+    val activeTickIdx = (((displaySecondDeg % 360f) + 360f) % 360f / 6f).toInt() % 60
+
     val minuteProgress = ((ms % 1_800_000L) / 1_800_000f) * 360f
+
+    // Single-shot micro pulse ripple synced to every second tick when running
+    val tickPulse = remember { Animatable(0f) }
+    LaunchedEffect(totalWholeSec, isRunning) {
+        if (isRunning) {
+            tickPulse.snapTo(0f)
+            tickPulse.animateTo(1f, animationSpec = tween(380, easing = FastOutSlowInEasing))
+        } else {
+            tickPulse.snapTo(0f)
+        }
+    }
+
+    val bezelHi = if (isDark) Color(0xFF64748B) else Color.White
+    val bezelMid = if (isDark) Color(0xFF334155) else Color(0xFFCBD5E1)
+    val bezelLo = if (isDark) Color(0xFF0F172A) else Color(0xFF94A3B8)
+    val faceCenter = if (isDark) Color(0xFF1A2434) else Color.White
+    val faceMid = if (isDark) Color(0xFF0D1420) else Color(0xFFF4F6F9)
+    val faceEdge = if (isDark) Color(0xFF070B12) else Color(0xFFE2E8F0)
+    val windowBg = if (isDark) Color(0xFF070B12) else Color(0xFFEEF2F6)
+    val tickMajorColor = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(
-            modifier = Modifier.size(236.dp),
+            modifier = Modifier.size(258.dp),
             contentAlignment = Alignment.Center
         ) {
-            // Static bezel, dial, 60 ticks, and sub-dial ring cached once per size/theme/accent
+            // Static brushed-steel bezel, crown, pushers, 120 fine ticks & recessed sub-dial
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithCache {
-                        val radius = size.minDimension / 2f
-                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val center = Offset(size.width / 2f, size.height * 0.52f)
+                        val radius = size.minDimension * 0.43f
                         val bezelBrush = Brush.linearGradient(
-                            colors = listOf(Color(0x55FFFFFF), outlineColor, Color(0x33000000))
+                            colors = listOf(bezelHi, bezelMid, bezelLo)
                         )
-                        val tickOuter = radius - 16f
-                        val tickSegments = List(60) { i ->
-                            val angleRad = ((i * 6f) - 90f) * (PI / 180.0)
-                            val isCardinal = i % 15 == 0
-                            val isFiveMin = i % 5 == 0
+                        val innerRingBrush = Brush.linearGradient(
+                            colors = listOf(bezelLo, bezelHi, bezelMid)
+                        )
+                        val dialBrush = Brush.radialGradient(
+                            colors = listOf(faceCenter, faceMid, faceEdge),
+                            center = Offset(center.x - radius * 0.16f, center.y - radius * 0.24f),
+                            radius = radius * 1.4f
+                        )
+                        val tickOuter = radius * 0.90f
+                        val tickSegments = List(120) { i ->
+                            val angleRad = ((i * 3f) - 90f) * (PI / 180.0)
+                            val isFive = i % 10 == 0
+                            val isSecond = i % 2 == 0
                             val tickInner = when {
-                                isCardinal -> tickOuter - 18f
-                                isFiveMin -> tickOuter - 13f
-                                else -> tickOuter - 7f
+                                isFive -> tickOuter - radius * 0.13f
+                                isSecond -> tickOuter - radius * 0.07f
+                                else -> tickOuter - radius * 0.038f
                             }
                             val cosA = cos(angleRad).toFloat()
                             val sinA = sin(angleRad).toFloat()
                             val start = Offset(center.x + cosA * tickInner, center.y + sinA * tickInner)
                             val end = Offset(center.x + cosA * tickOuter, center.y + sinA * tickOuter)
                             val color = when {
-                                isCardinal -> accentColor
-                                isFiveMin -> onSurfaceColor.copy(alpha = 0.78f)
-                                else -> mutedColor.copy(alpha = 0.45f)
+                                isFive -> tickMajorColor
+                                isSecond -> mutedColor.copy(alpha = 0.52f)
+                                else -> mutedColor.copy(alpha = 0.24f)
                             }
-                            val width = if (isCardinal) 4.2f else if (isFiveMin) 2.8f else 1.5f
+                            val width = if (isFive) 4.4f else if (isSecond) 2.2f else 1.2f
                             Triple(start, end, color to width)
                         }
-                        val subCenter = Offset(center.x, center.y - radius * 0.38f)
-                        val subRadius = radius * 0.19f
-                        val bezelStroke = Stroke(width = 10f)
-                        val subStroke = Stroke(width = 2.2f)
-                        val subColor = mutedColor.copy(alpha = 0.25f)
+                        val subCenter = Offset(center.x, center.y - radius * 0.34f)
+                        val subRadius = radius * 0.20f
 
                         onDrawBehind {
+                            // Top mechanical stopwatch crown bow & neck
+                            val crownY = center.y - radius - 14f
                             drawCircle(
+                                color = bezelMid,
+                                radius = 14f,
+                                center = Offset(center.x, crownY - 10f),
+                                style = Stroke(width = 5f)
+                            )
+                            drawRoundRect(
                                 brush = bezelBrush,
-                                radius = radius - 2f,
-                                center = center,
-                                style = bezelStroke
+                                topLeft = Offset(center.x - 18f, crownY - 4f),
+                                size = androidx.compose.ui.geometry.Size(36f, 16f),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(5f, 5f)
                             )
+                            // Angled left/right chronometer pushers
+                            listOf(-32f, 32f).forEach { ang ->
+                                val rad = ((ang - 90f) * PI / 180.0)
+                                val p1 = Offset(
+                                    center.x + (cos(rad) * (radius + 2f)).toFloat(),
+                                    center.y + (sin(rad) * (radius + 2f)).toFloat()
+                                )
+                                val p2 = Offset(
+                                    center.x + (cos(rad) * (radius + 22f)).toFloat(),
+                                    center.y + (sin(rad) * (radius + 22f)).toFloat()
+                                )
+                                drawLine(
+                                    brush = bezelBrush,
+                                    start = p1,
+                                    end = p2,
+                                    strokeWidth = 18f,
+                                    cap = StrokeCap.Round
+                                )
+                            }
+
+                            // Outer brushed steel case + inner step ring + porcelain/obsidian face
+                            drawCircle(brush = bezelBrush, radius = radius * 1.07f, center = center)
+                            drawCircle(brush = innerRingBrush, radius = radius * 1.01f, center = center)
+                            drawCircle(brush = dialBrush, radius = radius * 0.96f, center = center)
                             drawCircle(
-                                color = surfaceColor,
-                                radius = radius - 10f,
-                                center = center
+                                color = outlineColor.copy(alpha = 0.45f),
+                                radius = tickOuter,
+                                center = center,
+                                style = Stroke(width = 1.2f)
                             )
+
                             tickSegments.forEach { (start, end, stylePair) ->
                                 drawLine(
                                     color = stylePair.first,
@@ -993,27 +1078,91 @@ private fun AnalogChronographClockFace(
                                     cap = StrokeCap.Round
                                 )
                             }
+
+                            // Recessed 30-minute sub-dial with 12 ticks
+                            drawCircle(color = windowBg, radius = subRadius, center = subCenter)
                             drawCircle(
-                                color = subColor,
+                                color = outlineColor.copy(alpha = 0.55f),
                                 radius = subRadius,
                                 center = subCenter,
-                                style = subStroke
+                                style = Stroke(width = 1.8f)
                             )
+                            for (st in 0 until 12) {
+                                val sRad = ((st * 30f) - 90f) * (PI / 180.0)
+                                val major = st % 3 == 0
+                                val rIn = subRadius * if (major) 0.68f else 0.78f
+                                val rOut = subRadius * 0.92f
+                                drawLine(
+                                    color = if (major) tickMajorColor else mutedColor.copy(alpha = 0.6f),
+                                    start = Offset(
+                                        subCenter.x + (cos(sRad) * rIn).toFloat(),
+                                        subCenter.y + (sin(sRad) * rIn).toFloat()
+                                    ),
+                                    end = Offset(
+                                        subCenter.x + (cos(sRad) * rOut).toFloat(),
+                                        subCenter.y + (sin(sRad) * rOut).toFloat()
+                                    ),
+                                    strokeWidth = if (major) 2.5f else 1.5f,
+                                    cap = StrokeCap.Round
+                                )
+                            }
                         }
                     }
             )
 
-            // Lightweight dynamic overlay: draws ONLY the 2 moving hands + jewel pivot
+            // Dynamic overlay: active tick flash, expanding pulse ring, 2 moving hands & sapphire highlight
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val radius = size.minDimension / 2f
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val subCenter = Offset(center.x, center.y - radius * 0.38f)
-                val subRadius = radius * 0.19f
+                val center = Offset(size.width / 2f, size.height * 0.52f)
+                val radius = size.minDimension * 0.43f
+                val subCenter = Offset(center.x, center.y - radius * 0.34f)
+                val subRadius = radius * 0.20f
 
+                // Active second tick highlight + expanding flash beacon
+                if (isRunning) {
+                    val activeRad = ((activeTickIdx * 6f) - 90f) * (PI / 180.0)
+                    val tickOuter = radius * 0.90f
+                    val tickInner = tickOuter - radius * 0.09f
+                    drawLine(
+                        color = accentColor,
+                        start = Offset(
+                            center.x + (cos(activeRad) * tickInner).toFloat(),
+                            center.y + (sin(activeRad) * tickInner).toFloat()
+                        ),
+                        end = Offset(
+                            center.x + (cos(activeRad) * tickOuter).toFloat(),
+                            center.y + (sin(activeRad) * tickOuter).toFloat()
+                        ),
+                        strokeWidth = 5.4f,
+                        cap = StrokeCap.Round
+                    )
+                    val dotPos = Offset(
+                        center.x + (cos(activeRad) * (tickOuter - 6f)).toFloat(),
+                        center.y + (sin(activeRad) * (tickOuter - 6f)).toFloat()
+                    )
+                    drawCircle(
+                        color = accentColor.copy(alpha = (1f - tickPulse.value) * 0.42f),
+                        radius = 5f + tickPulse.value * 11f,
+                        center = dotPos
+                    )
+                    drawCircle(color = accentColor, radius = 4.2f, center = dotPos)
+
+                    // Subtle center pinion escapement pulse ring
+                    drawCircle(
+                        color = accentColor.copy(alpha = (1f - tickPulse.value) * 0.45f),
+                        radius = radius * (0.20f + tickPulse.value * 0.14f),
+                        center = center,
+                        style = Stroke(width = 2.4f)
+                    )
+                }
+
+                // Sub-dial minute hand
                 val minAngle = (minuteProgress - 90f) * (PI / 180.0)
                 drawLine(
-                    color = onSurfaceColor,
-                    start = subCenter,
+                    color = accentColor,
+                    start = Offset(
+                        subCenter.x - (cos(minAngle) * (subRadius * 0.18f)).toFloat(),
+                        subCenter.y - (sin(minAngle) * (subRadius * 0.18f)).toFloat()
+                    ),
                     end = Offset(
                         subCenter.x + (cos(minAngle) * (subRadius * 0.72f)).toFloat(),
                         subCenter.y + (sin(minAngle) * (subRadius * 0.72f)).toFloat()
@@ -1021,10 +1170,26 @@ private fun AnalogChronographClockFace(
                     strokeWidth = 3.2f,
                     cap = StrokeCap.Round
                 )
+                drawCircle(color = onSurfaceColor, radius = 4f, center = subCenter)
 
-                val secAngle = (secondDeg - 90f) * (PI / 180.0)
-                val tipLen = radius - 26f
-                val tailLen = radius * 0.22f
+                // Chronograph sweep hand with counterweight tail & spring recoil
+                val secAngle = (displaySecondDeg - 90f) * (PI / 180.0)
+                val tipLen = radius * 0.85f
+                val tailLen = radius * 0.24f
+                // Soft hand drop shadow
+                drawLine(
+                    color = Color.Black.copy(alpha = if (isDark) 0.42f else 0.16f),
+                    start = Offset(
+                        center.x - (cos(secAngle) * tailLen).toFloat(),
+                        center.y - (sin(secAngle) * tailLen).toFloat() + 3f
+                    ),
+                    end = Offset(
+                        center.x + (cos(secAngle) * tipLen).toFloat(),
+                        center.y + (sin(secAngle) * tipLen).toFloat() + 3f
+                    ),
+                    strokeWidth = 5.4f,
+                    cap = StrokeCap.Round
+                )
                 drawLine(
                     color = accentColor,
                     start = Offset(
@@ -1038,19 +1203,40 @@ private fun AnalogChronographClockFace(
                     strokeWidth = 4.6f,
                     cap = StrokeCap.Round
                 )
+                drawCircle(
+                    color = accentColor,
+                    radius = 6.5f,
+                    center = Offset(
+                        center.x - (cos(secAngle) * (tailLen * 0.76f)).toFloat(),
+                        center.y - (sin(secAngle) * (tailLen * 0.76f)).toFloat()
+                    )
+                )
 
-                drawCircle(color = accentColor, radius = 9f, center = center)
-                drawCircle(color = Color.White, radius = 3.5f, center = center)
+                // Center pinion cap
+                drawCircle(color = onSurfaceColor, radius = 10.5f, center = center)
+                drawCircle(color = accentColor, radius = 10.5f, center = center, style = Stroke(width = 3.2f))
+                drawCircle(color = if (isDark) Color(0xFF0F172A) else Color.White, radius = 3.4f, center = center)
+
+                // Subtle domed sapphire glass sheen
+                drawArc(
+                    color = Color.White.copy(alpha = if (isDark) 0.045f else 0.34f),
+                    startAngle = 205f,
+                    sweepAngle = 130f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - radius * 0.88f, center.y - radius * 0.88f),
+                    size = androidx.compose.ui.geometry.Size(radius * 1.76f, radius * 1.76f),
+                    style = Stroke(width = radius * 0.14f, cap = StrokeCap.Round)
+                )
             }
 
             // Crisp recessed readout window at bottom half of dial
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.background.copy(alpha = 0.90f),
-                border = BorderStroke(1.dp, outlineColor),
+                color = windowBg,
+                border = BorderStroke(1.dp, outlineColor.copy(alpha = 0.65f)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 38.dp)
+                    .padding(bottom = 52.dp)
             ) {
                 Text(
                     text = primaryReadout,
@@ -1058,9 +1244,26 @@ private fun AnalogChronographClockFace(
                     fontFamily = MonoFontFamily,
                     fontWeight = FontWeight.ExtraBold,
                     color = if (isRunning) accentColor else onSurfaceColor,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                 )
             }
+        }
+
+        // Tick-Step (realistic watch recoil) vs Smooth Sweep selector
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = tickStepMode,
+                onClick = { tickStepMode = true },
+                label = { Text("Tick-Step", maxLines = 1, softWrap = false) }
+            )
+            FilterChip(
+                selected = !tickStepMode,
+                onClick = { tickStepMode = false },
+                label = { Text("Smooth Sweep", maxLines = 1, softWrap = false) }
+            )
         }
 
         Text(

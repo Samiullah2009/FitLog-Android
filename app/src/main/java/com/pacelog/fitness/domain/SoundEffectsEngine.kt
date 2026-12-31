@@ -110,36 +110,91 @@ object SoundEffectsEngine {
 
     fun playTick(style: TickSoundId, isAltBeat: Boolean = false, enabled: Boolean = true) {
         if (!enabled || style == TickSoundId.OFF) return
-        val key = "tick_${style.name}_${if (isAltBeat) 1 else 0}"
+        val key = "tick_v7_${style.name}_${if (isAltBeat) 1 else 0}"
         scope.launch {
             playShortClip(key) { buildTickBuffer(style, isAltBeat) }
         }
     }
 
     private fun buildTickBuffer(style: TickSoundId, isAltBeat: Boolean): ShortArray {
+        val totalSec = 0.052
         val notes = when (style) {
             TickSoundId.OFF -> emptyList()
             TickSoundId.MECHANICAL_WATCH -> listOf(
-                ToneNote(0.0, 0.018, if (isAltBeat) 1820.0 else 2240.0, if (isAltBeat) 1200.0 else 1480.0, amp = 0.28, harmonic2 = 0.45),
-                ToneNote(0.0, 0.010, if (isAltBeat) 420.0 else 520.0, amp = 0.16)
+                // Pallet unlock impulse + jewel lock 3.8ms later + damped hairspring ping
+                ToneNote(0.0, 0.015, if (isAltBeat) 1880.0 else 2340.0, if (isAltBeat) 880.0 else 1120.0, amp = 0.28, harmonic2 = 0.42),
+                ToneNote(0.0038, 0.013, if (isAltBeat) 3350.0 else 3980.0, if (isAltBeat) 2600.0 else 3100.0, amp = 0.16),
+                ToneNote(0.0, 0.010, if (isAltBeat) 420.0 else 510.0, amp = 0.14)
             )
             TickSoundId.QUARTZ_CHRONO -> listOf(
-                ToneNote(0.0, 0.022, if (isAltBeat) 2750.0 else 3100.0, 2100.0, amp = 0.24, harmonic2 = 0.22)
+                ToneNote(0.0, 0.018, if (isAltBeat) 1480.0 else 1640.0, if (isAltBeat) 980.0 else 1090.0, amp = 0.28, harmonic2 = 0.24),
+                ToneNote(0.002, 0.014, if (isAltBeat) 760.0 else 840.0, amp = 0.15)
             )
             TickSoundId.SOFT_WOOD -> listOf(
-                ToneNote(0.0, 0.036, if (isAltBeat) 880.0 else 1040.0, if (isAltBeat) 790.0 else 920.0, amp = 0.30, harmonic2 = 0.14)
+                ToneNote(0.0, 0.036, if (isAltBeat) 590.0 else 695.0, if (isAltBeat) 410.0 else 485.0, amp = 0.34, harmonic2 = 0.18),
+                ToneNote(0.0, 0.016, if (isAltBeat) 1180.0 else 1390.0, amp = 0.12)
             )
             TickSoundId.DIGITAL_PIP -> listOf(
-                ToneNote(0.0, 0.026, if (isAltBeat) 1320.0 else 1560.0, amp = 0.22)
+                ToneNote(0.0, 0.022, if (isAltBeat) 1080.0 else 1220.0, amp = 0.24)
             )
             TickSoundId.TACTILE_CLICK -> listOf(
-                ToneNote(0.0, 0.016, if (isAltBeat) 1600.0 else 1920.0, 950.0, amp = 0.30, harmonic2 = 0.35)
+                ToneNote(0.0, 0.013, if (isAltBeat) 2450.0 else 2920.0, 860.0, amp = 0.30, harmonic2 = 0.36),
+                ToneNote(0.006, 0.010, 1780.0, 920.0, amp = 0.16)
             )
             TickSoundId.ANALOG_SUBTICK -> listOf(
-                ToneNote(0.0, 0.028, if (isAltBeat) 1180.0 else 1480.0, if (isAltBeat) 860.0 else 1120.0, amp = 0.28, harmonic2 = 0.25)
+                ToneNote(0.0, 0.028, if (isAltBeat) 720.0 else 940.0, if (isAltBeat) 490.0 else 660.0, amp = 0.28, harmonic2 = 0.22),
+                ToneNote(0.003, 0.016, if (isAltBeat) 1420.0 else 1780.0, amp = 0.14)
             )
         }
-        return renderNotes(notes, totalSec = 0.048)
+        val basePcm = renderNotes(notes, totalSec = totalSec)
+        if (style == TickSoundId.OFF) return basePcm
+        return overlayEscapementTransients(basePcm, style, isAltBeat)
+    }
+
+    /**
+     * Adds ultra-short damped impulse click bursts (deterministic seeded PRNG) so cached
+     * SoundPool ticks sound like real mechanical watch escapements, quartz steps, and wood taps.
+     */
+    private fun overlayEscapementTransients(
+        pcm: ShortArray,
+        style: TickSoundId,
+        isAltBeat: Boolean
+    ): ShortArray {
+        val out = pcm.copyOf()
+        val (primaryGain, primaryLenMs, lpAlpha, doubleImpulseGain) = when (style) {
+            TickSoundId.MECHANICAL_WATCH -> listOf(0.42, 7.5, if (isAltBeat) 0.42 else 0.52, 0.24)
+            TickSoundId.QUARTZ_CHRONO -> listOf(0.32, 5.5, 0.44, 0.0)
+            TickSoundId.SOFT_WOOD -> listOf(0.24, 9.0, 0.18, 0.0)
+            TickSoundId.DIGITAL_PIP -> listOf(0.10, 3.0, 0.55, 0.0)
+            TickSoundId.TACTILE_CLICK -> listOf(0.44, 6.0, 0.54, 0.22)
+            TickSoundId.ANALOG_SUBTICK -> listOf(0.28, 8.5, 0.30, 0.0)
+            TickSoundId.OFF -> return out
+        }
+        var seed = if (isAltBeat) 0x51A7BEEF else 0x2F6E2B1
+        var prev = 0.0
+        val primaryLen = ((primaryLenMs / 1000.0) * SAMPLE_RATE).toInt().coerceAtLeast(8)
+        val secondOffset = ((0.0038) * SAMPLE_RATE).toInt()
+        for (i in out.indices) {
+            var impulse = 0.0
+            if (i < primaryLen) {
+                seed = seed * 1664525 + 1013904223
+                val raw = ((seed ushr 16) and 0xFFFF) / 32768.0 - 1.0
+                val filtered = prev + lpAlpha * (raw - prev)
+                prev = filtered
+                val env = exp(-i / (primaryLen * 0.22))
+                impulse += (raw - filtered * 0.55) * env * primaryGain
+            }
+            if (doubleImpulseGain > 0.0 && i in secondOffset until (secondOffset + primaryLen)) {
+                val j = i - secondOffset
+                seed = seed * 1664525 + 1013904223
+                val raw2 = ((seed ushr 16) and 0xFFFF) / 32768.0 - 1.0
+                val env2 = exp(-j / (primaryLen * 0.20))
+                impulse += raw2 * env2 * doubleImpulseGain
+            }
+            val mixed = (out[i] / Short.MAX_VALUE.toDouble()) + impulse
+            out[i] = (mixed.coerceIn(-0.96, 0.96) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
     }
 
     fun playSfx(kind: SfxKind, enabled: Boolean = true) {

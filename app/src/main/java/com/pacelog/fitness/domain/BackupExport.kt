@@ -102,9 +102,9 @@ object BackupExport {
     }
 
     private fun parseTheme(raw: String?): ThemeMode = when (raw?.lowercase()) {
-        "light" -> ThemeMode.LIGHT
+        "dark" -> ThemeMode.DARK
         "system" -> ThemeMode.SYSTEM
-        else -> ThemeMode.DARK
+        else -> ThemeMode.LIGHT
     }
 
     private fun parseDarkPalette(raw: String?): DarkPaletteStyle = when (raw?.lowercase()) {

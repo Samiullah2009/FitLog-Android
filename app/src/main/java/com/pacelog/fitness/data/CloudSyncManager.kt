@@ -164,9 +164,9 @@ object CloudSyncManager {
     }
 
     private fun webToTheme(raw: String?): ThemeMode = when (raw?.lowercase()) {
-        "light" -> ThemeMode.LIGHT
+        "dark" -> ThemeMode.DARK
         "system" -> ThemeMode.SYSTEM
-        else -> ThemeMode.DARK
+        else -> ThemeMode.LIGHT
     }
 
     private fun webToPalette(raw: String?): DarkPaletteStyle = when (raw?.lowercase()) {
