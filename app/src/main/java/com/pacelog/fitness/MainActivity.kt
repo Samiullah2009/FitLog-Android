@@ -49,9 +49,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import dagger.hilt.android.AndroidEntryPoint
 import com.pacelog.fitness.data.DarkPaletteStyle
 import com.pacelog.fitness.data.ThemeMode
 import com.pacelog.fitness.domain.SoundEffectsEngine
@@ -86,12 +88,14 @@ private sealed interface ScreenRoute {
     data class BmiCalculator(val returnToTab: NavTab) : ScreenRoute
 }
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     private val viewModel: PaceLogViewModel by viewModels()
     private val navHideHandler = Handler(Looper.getMainLooper())
     private val hideNavRunnable = Runnable { hideSystemNavigationBars() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         SoundEffectsEngine.init(applicationContext)
         setupAutoHideNavigationBars()
@@ -110,6 +114,9 @@ class MainActivity : ComponentActivity() {
             val timerState by viewModel.timerState.collectAsState()
             val clockSettings by viewModel.clockSettings.collectAsState()
             val lastSyncAt by viewModel.lastSyncAt.collectAsState()
+            val cloudUserEmail by viewModel.cloudUserEmail.collectAsState()
+            val isCloudSyncing by viewModel.isCloudSyncing.collectAsState()
+            val cloudSyncMessage by viewModel.cloudSyncMessage.collectAsState()
             var route by remember { mutableStateOf<ScreenRoute>(ScreenRoute.Tab(NavTab.DASHBOARD)) }
             var journalMode by remember { mutableIntStateOf(0) } // 0 = History, 1 = Reports & PDF
             var selectedToolTab by remember { mutableStateOf<FitnessToolTab?>(null) }
@@ -141,8 +148,19 @@ class MainActivity : ComponentActivity() {
                                 Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                                     AuthAccountScreen(
                                         existingAccounts = accounts,
+                                        isCloudSyncing = isCloudSyncing,
                                         onSignIn = { u, p, onErr -> viewModel.loginAccount(u, p, onErr) },
-                                        onCreateAccount = { u, d, p, onErr -> viewModel.registerAccount(u, d, p, onErr) }
+                                        onCreateAccount = { u, d, p, onErr -> viewModel.registerAccount(u, d, p, onErr) },
+                                        onGmailSignIn = { onErr ->
+                                            viewModel.signInWithGmailAndSync(
+                                                activityContext = this@MainActivity,
+                                                unlockAfterPull = true,
+                                                onError = onErr
+                                            )
+                                        },
+                                        onRestoreJson = { raw, cb ->
+                                            viewModel.restoreFromAnyJson(raw, cb)
+                                        }
                                     )
                                 }
                             }
@@ -490,6 +508,23 @@ class MainActivity : ComponentActivity() {
                                                 onExportCsv = { viewModel.exportCsv() },
                                                 onRestoreBackup = { viewModel.restoreBackup(it) },
                                                 lastSyncAt = lastSyncAt,
+                                                cloudUserEmail = cloudUserEmail,
+                                                isCloudSyncing = isCloudSyncing,
+                                                cloudSyncMessage = cloudSyncMessage,
+                                                onGmailSignIn = { onErr ->
+                                                    viewModel.signInWithGmailAndSync(
+                                                        activityContext = this@MainActivity,
+                                                        unlockAfterPull = false,
+                                                        onError = onErr
+                                                    )
+                                                },
+                                                onSyncCloudNow = {
+                                                    viewModel.syncWithCloudNow(quiet = false, unlockAfterPull = false)
+                                                },
+                                                onSignOutCloud = { viewModel.signOutCloud() },
+                                                onRestoreFullJson = { raw, cb ->
+                                                    viewModel.restoreFromAnyJson(raw, cb)
+                                                },
                                                 onPrepareSyncBundle = { cb -> viewModel.prepareSyncBundleFile(this@MainActivity, cb) },
                                                 onMergeSyncBundle = { raw, cb -> viewModel.mergeIncomingSyncBundle(raw, cb) }
                                             )
@@ -538,6 +573,11 @@ class MainActivity : ComponentActivity() {
         } else {
             navHideHandler.removeCallbacks(hideNavRunnable)
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.onAppForeground()
     }
 
     override fun onPause() {

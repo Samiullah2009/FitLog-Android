@@ -9,9 +9,12 @@ import androidx.lifecycle.viewModelScope
 import com.pacelog.fitness.data.AccountEntity
 import com.pacelog.fitness.data.ActivityLevel
 import com.pacelog.fitness.data.BiologicalSex
+import com.pacelog.fitness.data.CloudSyncManager
+import com.pacelog.fitness.data.CloudSyncSnapshot
 import com.pacelog.fitness.data.DarkPaletteStyle
 import com.pacelog.fitness.data.FitnessGoal
 import com.pacelog.fitness.data.PaceLogDatabase
+import com.pacelog.fitness.data.PreferencesDataStore
 import com.pacelog.fitness.data.ThemeMode
 import com.pacelog.fitness.data.UserProfileEntity
 import com.pacelog.fitness.data.WorkoutEntity
@@ -33,6 +36,8 @@ import com.pacelog.fitness.domain.TickSoundId
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -110,6 +115,7 @@ data class ClockSettingsState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class PaceLogViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("fitlog_prefs", Context.MODE_PRIVATE)
+    private val dataStore = PreferencesDataStore(application)
     private val db = PaceLogDatabase.getInstance(application)
     private val accountDao = db.accountDao()
     private val profileDao = db.profileDao()
@@ -197,6 +203,20 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
     private val _lastSyncAt = MutableStateFlow(prefs.getString(KEY_LAST_SYNC_AT, null))
     val lastSyncAt: StateFlow<String?> = _lastSyncAt.asStateFlow()
 
+    private val _cloudUserEmail = MutableStateFlow(
+        CloudSyncManager.currentUserEmail ?: prefs.getString(KEY_CLOUD_EMAIL, null)
+    )
+    val cloudUserEmail: StateFlow<String?> = _cloudUserEmail.asStateFlow()
+
+    private val _isCloudSyncing = MutableStateFlow(false)
+    val isCloudSyncing: StateFlow<Boolean> = _isCloudSyncing.asStateFlow()
+
+    private val _cloudSyncMessage = MutableStateFlow<String?>(null)
+    val cloudSyncMessage: StateFlow<String?> = _cloudSyncMessage.asStateFlow()
+
+    private var autoSyncJob: Job? = null
+    private var lastAutoSyncEpochMs: Long = 0L
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             migrateLegacySchedulePrefs()
@@ -222,19 +242,29 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
+    private fun markPrefsUpdatedAndScheduleSync() {
+        val nowIso = Instant.now().toString()
+        prefs.edit().putString(KEY_PREFS_UPDATED_AT, nowIso).apply()
+        viewModelScope.launch { runCatching { dataStore.markPrefsUpdated(nowIso) } }
+        scheduleAutoCloudSync()
+    }
+
     fun setClockTheme(style: ClockThemeStyle) {
         _clockSettings.value = _clockSettings.value.copy(clockTheme = style)
         prefs.edit().putString(KEY_CLOCK_THEME, style.name).apply()
+        markPrefsUpdatedAndScheduleSync()
     }
 
     fun setSfxEnabled(enabled: Boolean) {
         _clockSettings.value = _clockSettings.value.copy(sfxEnabled = enabled)
         prefs.edit().putBoolean(KEY_CLOCK_SFX, enabled).apply()
+        markPrefsUpdatedAndScheduleSync()
     }
 
     fun setCountdownBeep(enabled: Boolean) {
         _clockSettings.value = _clockSettings.value.copy(countdownBeep = enabled)
         prefs.edit().putBoolean(KEY_CLOCK_BEEP, enabled).apply()
+        markPrefsUpdatedAndScheduleSync()
     }
 
     fun setTickSound(sound: TickSoundId, preview: Boolean = false) {
@@ -243,6 +273,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         if (preview && sound != TickSoundId.OFF) {
             SoundEffectsEngine.playTick(sound, isAltBeat = false, enabled = true)
         }
+        markPrefsUpdatedAndScheduleSync()
     }
 
     fun setAlarmSound(sound: AlarmSoundId, preview: Boolean = false) {
@@ -251,6 +282,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         if (preview) {
             SoundEffectsEngine.previewAlarm(sound)
         }
+        markPrefsUpdatedAndScheduleSync()
     }
 
     fun stopAlarmAudio() {
@@ -549,6 +581,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             profileDao.upsertProfile(clean)
         }
+        markPrefsUpdatedAndScheduleSync()
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -728,6 +761,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         if (!next.add(day)) next.remove(day)
         _completedPlanDays.value = next
         prefs.edit().putStringSet(scheduleKey(1, pid), next.map { it.toString() }.toSet()).apply()
+        scheduleAutoCloudSync()
     }
 
     fun togglePlan2Day(day: Int) {
@@ -736,6 +770,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         if (!next.add(day)) next.remove(day)
         _completedPlan2Days.value = next
         prefs.edit().putStringSet(scheduleKey(2, pid), next.map { it.toString() }.toSet()).apply()
+        scheduleAutoCloudSync()
     }
 
     fun saveWorkout(workout: WorkoutEntity, onError: (String) -> Unit, onSaved: (WorkoutEntity) -> Unit) {
@@ -756,7 +791,10 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
                 val reloaded = workoutDao.findByProfileAndDate(pid, scoped.date)?.let { migrateLegacyWorkout(it) } ?: scoped
                 Result.success(reloaded)
             }
-            saved.onSuccess { onSaved(it) }.onFailure { onError(it.message ?: "Unable to save workout.") }
+            saved.onSuccess {
+                scheduleAutoCloudSync()
+                onSaved(it)
+            }.onFailure { onError(it.message ?: "Unable to save workout.") }
         }
     }
 
@@ -764,6 +802,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         val pid = _activeProfileId.value ?: return
         viewModelScope.launch(Dispatchers.IO) {
             workoutDao.deleteAndReindex(pid, id)
+            scheduleAutoCloudSync()
         }
     }
 
@@ -918,6 +957,221 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun clearCloudSyncMessage() {
+        _cloudSyncMessage.value = null
+    }
+
+    fun scheduleAutoCloudSync() {
+        if (CloudSyncManager.currentUser == null) return
+        autoSyncJob?.cancel()
+        autoSyncJob = viewModelScope.launch {
+            delay(1800L)
+            syncWithCloudNow(quiet = true, unlockAfterPull = false)
+        }
+    }
+
+    fun onAppForeground() {
+        val user = CloudSyncManager.currentUser ?: return
+        _cloudUserEmail.value = user.email
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastAutoSyncEpochMs > 20_000L) {
+            lastAutoSyncEpochMs = nowMs
+            syncWithCloudNow(quiet = true, unlockAfterPull = false)
+        }
+    }
+
+    fun signInWithGmailAndSync(
+        activityContext: Context,
+        unlockAfterPull: Boolean = true,
+        onError: (String) -> Unit = {}
+    ) {
+        if (_isCloudSyncing.value) return
+        viewModelScope.launch {
+            _isCloudSyncing.value = true
+            _cloudSyncMessage.value = null
+            val signInRes = CloudSyncManager.signInWithGoogle(activityContext)
+            signInRes.onSuccess { user ->
+                _cloudUserEmail.value = user.email
+                prefs.edit().putString(KEY_CLOUD_EMAIL, user.email).apply()
+                runCatching { dataStore.saveLastCloudEmail(user.email) }
+                _isCloudSyncing.value = false
+                syncWithCloudNow(quiet = false, unlockAfterPull = unlockAfterPull)
+            }.onFailure { err ->
+                _isCloudSyncing.value = false
+                val msg = err.message ?: "Google sign-in failed."
+                _cloudSyncMessage.value = msg
+                onError(msg)
+            }
+        }
+    }
+
+    fun signOutCloud() {
+        CloudSyncManager.signOut()
+        _cloudUserEmail.value = null
+        prefs.edit().remove(KEY_CLOUD_EMAIL).apply()
+        viewModelScope.launch { runCatching { dataStore.saveLastCloudEmail(null) } }
+        _cloudSyncMessage.value = "Cloud sync disconnected. Local data stays on this device."
+    }
+
+    fun syncWithCloudNow(quiet: Boolean = false, unlockAfterPull: Boolean = false) {
+        val fbUser = CloudSyncManager.currentUser
+        if (fbUser == null) {
+            if (!quiet) _cloudSyncMessage.value = "Sign in with Gmail first to sync across devices."
+            return
+        }
+        if (_isCloudSyncing.value) return
+        viewModelScope.launch {
+            _isCloudSyncing.value = true
+            if (!quiet) _cloudSyncMessage.value = null
+            val outcome = withContext(Dispatchers.IO) {
+                val allAccounts = accountDao.getAllAccounts()
+                val allProfiles = allAccounts.flatMap { profileDao.getProfilesForAccount(it.id) }
+                val allWorkouts = allProfiles.flatMap { workoutDao.getAllWorkoutsForProfileAsc(it.id) }
+                    .map { migrateLegacyWorkout(it) }
+                val allSchedules = allProfiles.map { prof ->
+                    SyncScheduleEntry(
+                        profileId = prof.id,
+                        plan1Days = loadCompletedPlanDays(scheduleKey(1, prof.id)).sorted(),
+                        plan2Days = loadCompletedPlanDays(scheduleKey(2, prof.id)).sorted()
+                    )
+                }
+                val currentProf = (_profileState.value as? ProfileUiState.Ready)?.profile
+                val snapshot = CloudSyncSnapshot(
+                    accounts = allAccounts,
+                    profiles = allProfiles,
+                    workouts = allWorkouts,
+                    schedules = allSchedules,
+                    themeMode = currentProf?.themeMode ?: ThemeMode.DARK,
+                    darkPalette = currentProf?.darkPalette ?: DarkPaletteStyle.OBSIDIAN_EMERALD,
+                    clockSettings = _clockSettings.value
+                )
+                val prefsUpdated = prefs.getString(KEY_PREFS_UPDATED_AT, "").orEmpty()
+                val syncRes = CloudSyncManager.syncAll(snapshot, prefsUpdated)
+                syncRes.onSuccess { res ->
+                    val merged = res.merged
+                    merged.accounts.forEach { accountDao.upsertAccount(it) }
+                    merged.profiles.forEach { profileDao.upsertProfile(it) }
+                    merged.workouts.groupBy { it.profileId }.forEach { (pid, list) ->
+                        workoutDao.upsertAll(list)
+                    }
+                    merged.schedules.forEach { sch ->
+                        prefs.edit()
+                            .putStringSet(scheduleKey(1, sch.profileId), sch.plan1Days.map { it.toString() }.toSet())
+                            .putStringSet(scheduleKey(2, sch.profileId), sch.plan2Days.map { it.toString() }.toSet())
+                            .apply()
+                    }
+                    val cs = merged.clockSettings
+                    _clockSettings.value = cs
+                    prefs.edit()
+                        .putString(KEY_CLOCK_THEME, cs.clockTheme.name)
+                        .putString(KEY_TICK_SOUND, cs.tickSound.name)
+                        .putString(KEY_ALARM_SOUND, cs.alarmSound.name)
+                        .putBoolean(KEY_CLOCK_SFX, cs.sfxEnabled)
+                        .putBoolean(KEY_CLOCK_BEEP, cs.countdownBeep)
+                        .putString(KEY_LAST_SYNC_AT, res.syncedAt)
+                        .apply()
+                    runCatching { dataStore.saveLastCloudSyncAt(res.syncedAt) }
+                    _lastSyncAt.value = res.syncedAt
+                    lastAutoSyncEpochMs = System.currentTimeMillis()
+
+                    if (unlockAfterPull && merged.accounts.isEmpty()) {
+                        val now = Instant.now().toString()
+                        val display = (fbUser.displayName ?: fbUser.email?.substringBefore('@') ?: "Athlete").take(24)
+                        val freshAcc = AccountEntity(
+                            id = "gmail-${fbUser.uid.take(16)}",
+                            username = display.lowercase().replace(Regex("[^a-z0-9._-]"), "_").ifBlank { "athlete" },
+                            displayName = display,
+                            passwordHash = "",
+                            activeProfileId = "",
+                            createdAt = now,
+                            lastLoginAt = now
+                        )
+                        accountDao.upsertAccount(freshAcc)
+                        activateAccountInternal(freshAcc)
+                    } else if (unlockAfterPull || _activeAccountId.value == null) {
+                        val targetAcc = merged.accounts.firstOrNull { it.id == _activeAccountId.value }
+                            ?: merged.accounts.firstOrNull()
+                        if (targetAcc != null) activateAccountInternal(targetAcc)
+                    } else {
+                        _activeProfileId.value?.let { pid ->
+                            profileDao.getProfileById(pid)?.let { refreshed ->
+                                _profileState.value = ProfileUiState.Ready(refreshed)
+                            }
+                            _completedPlanDays.value = loadCompletedPlanDays(scheduleKey(1, pid))
+                            _completedPlan2Days.value = loadCompletedPlanDays(scheduleKey(2, pid))
+                        }
+                    }
+                }
+                syncRes
+            }
+            _isCloudSyncing.value = false
+            outcome.onSuccess { res ->
+                if (!quiet || res.pulled > 0) {
+                    _cloudSyncMessage.value =
+                        "Synced · ${res.merged.workouts.size} workout(s), ${res.merged.profiles.size} profile(s)"
+                }
+            }.onFailure { err ->
+                if (!quiet) {
+                    _cloudSyncMessage.value = err.message ?: "Cloud sync failed."
+                }
+            }
+        }
+    }
+
+    /**
+     * Universal offline .json restore for both first-launch screen and Settings.
+     * Supports v4.00+, v5.x, and v6.00 JSON exports from both Web and Android.
+     */
+    fun restoreFromAnyJson(rawJson: String, onDone: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                BackupExport.importSyncBundleOrBackup(rawJson).map { bundle ->
+                    val nowIso = Instant.now().toString()
+                    val accountsToSave = if (bundle.accounts.isNotEmpty()) bundle.accounts else listOf(
+                        AccountEntity(
+                            id = UserProfileEntity.DEFAULT_ACCOUNT_ID,
+                            username = "personal",
+                            displayName = "Personal",
+                            passwordHash = "",
+                            activeProfileId = bundle.profiles.firstOrNull()?.id.orEmpty(),
+                            createdAt = nowIso,
+                            lastLoginAt = nowIso
+                        )
+                    )
+                    accountsToSave.forEach { accountDao.upsertAccount(it) }
+
+                    val primaryAcc = accountsToSave.first()
+                    val profilesToSave = bundle.profiles.map { prof ->
+                        val validAcc = accountsToSave.any { it.id == prof.accountId }
+                        prof.copy(accountId = if (validAcc) prof.accountId else primaryAcc.id)
+                    }
+                    profilesToSave.forEach { profileDao.upsertProfile(it) }
+
+                    val fallbackProfId = profilesToSave.firstOrNull()?.id ?: UserProfileEntity.DEFAULT_PROFILE_ID
+                    bundle.workouts.groupBy { it.profileId.ifBlank { fallbackProfId } }.forEach { (pid, list) ->
+                        val reindexed = list.distinctBy { it.date }
+                            .sortedBy { it.date }
+                            .mapIndexed { idx, w -> w.copy(profileId = pid, dayNumber = idx + 1) }
+                        workoutDao.upsertAll(reindexed)
+                    }
+
+                    bundle.schedules.forEach { sch ->
+                        val merged1 = loadCompletedPlanDays(scheduleKey(1, sch.profileId)) + sch.plan1Days
+                        val merged2 = loadCompletedPlanDays(scheduleKey(2, sch.profileId)) + sch.plan2Days
+                        prefs.edit()
+                            .putStringSet(scheduleKey(1, sch.profileId), merged1.map { it.toString() }.toSet())
+                            .putStringSet(scheduleKey(2, sch.profileId), merged2.map { it.toString() }.toSet())
+                            .apply()
+                    }
+
+                    activateAccountInternal(primaryAcc)
+                    "Restored v${bundle.schemaVersion}.00 backup · ${bundle.workouts.size} workout(s)"
+                }
+            }
+            onDone(result)
+        }
+    }
+
     companion object {
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_DOB = "profile_dob"
@@ -937,5 +1191,7 @@ class PaceLogViewModel(application: Application) : AndroidViewModel(application)
         private const val KEY_TICK_SOUND = "clock_tick_sound_v5"
         private const val KEY_ALARM_SOUND = "clock_alarm_sound_v5"
         private const val KEY_LAST_SYNC_AT = "last_wireless_sync_at"
+        private const val KEY_CLOUD_EMAIL = "cloud_user_email_v6"
+        private const val KEY_PREFS_UPDATED_AT = "prefs_updated_at_v6"
     }
 }

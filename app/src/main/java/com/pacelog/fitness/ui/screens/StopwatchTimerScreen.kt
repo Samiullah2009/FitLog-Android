@@ -189,6 +189,7 @@ fun StopwatchTimerContent(
     var lastTimerTickSec by remember { mutableIntStateOf(-1) }
     var showAlarmPicker by remember { mutableStateOf(false) }
     var showTickPicker by remember { mutableStateOf(false) }
+    var showSecondsView by remember { mutableStateOf(false) }
 
     // Ultra-low-battery cadence: pauses completely on ON_STOP/screen-off; 100ms for tenths stopwatch, 250-500ms for timer
     val tickMs = when {
@@ -642,6 +643,83 @@ fun StopwatchTimerContent(
                                 Text("+ Record Current Lap Split", fontWeight = FontWeight.SemiBold)
                             }
                         }
+
+                        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                        var copiedSeconds by remember { mutableStateOf(false) }
+
+                        OutlinedButton(
+                            onClick = { showSecondsView = !showSecondsView },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (showSecondsView) glass.accentColor else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        ) {
+                            Text(
+                                if (showSecondsView) "Hide Seconds Conversion" else "Convert to Seconds",
+                                color = if (showSecondsView) glass.accentColor else MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        AnimatedVisibility(visible = showSecondsView) {
+                            val decimalSeconds = "%.1f".format(elapsed / 1000.0)
+                            val wholeSeconds = kotlin.math.round(elapsed / 1000.0).toLong()
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = glass.innerWellBg,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            "TOTAL IN SECONDS",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.Bottom
+                                        ) {
+                                            Text(
+                                                "$decimalSeconds s",
+                                                style = MaterialTheme.typography.headlineSmall,
+                                                color = glass.accentColor,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                            Text(
+                                                "($wholeSeconds s whole)",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(decimalSeconds))
+                                            copiedSeconds = true
+                                        }
+                                    ) {
+                                        Text(
+                                            if (copiedSeconds) "Copied" else "Copy",
+                                            fontWeight = FontWeight.Bold,
+                                            color = glass.accentColor
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -659,7 +737,7 @@ fun StopwatchTimerContent(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "Split  ·  Total",
+                            if (showSecondsView) "Split (s)  ·  Total (s)" else "Split  ·  Total",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -671,7 +749,8 @@ fun StopwatchTimerContent(
                         lap = lap,
                         isFastest = lap.lapNumber == fastestLapNumber,
                         isSlowest = lap.lapNumber == slowestLapNumber,
-                        isDark = isDark
+                        isDark = isDark,
+                        showSeconds = showSecondsView
                     )
                 }
             }
@@ -1102,7 +1181,8 @@ private fun LapRowCard(
     lap: StopwatchLap,
     isFastest: Boolean,
     isSlowest: Boolean,
-    isDark: Boolean
+    isDark: Boolean,
+    showSeconds: Boolean = false
 ) {
     val badgeBg = when {
         isFastest -> if (isDark) FitColors.EmeraldSoftDark else FitColors.EmeraldSoft
@@ -1151,13 +1231,13 @@ private fun LapRowCard(
 
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "+${formatStopwatchMs(lap.lapDurationMs)}",
+                    if (showSeconds) "+%.1f s".format(lap.lapDurationMs / 1000.0) else "+${formatStopwatchMs(lap.lapDurationMs)}",
                     style = MaterialTheme.typography.titleSmall,
                     color = FitColors.BlueOutdoor,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    formatStopwatchMs(lap.totalElapsedMs),
+                    if (showSeconds) "%.1f s".format(lap.totalElapsedMs / 1000.0) else formatStopwatchMs(lap.totalElapsedMs),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Medium

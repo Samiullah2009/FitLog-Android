@@ -62,22 +62,22 @@ jobs:
       - name: Prepare APK artifact
         run: |
           mkdir -p dist-apk
-          cp app/build/outputs/apk/release/*.apk dist-apk/StridePulse-v5.50.apk
-          ls -lh dist-apk/StridePulse-v5.50.apk
+          cp app/build/outputs/apk/release/*.apk dist-apk/StridePulse-v6.00.apk
+          ls -lh dist-apk/StridePulse-v6.00.apk
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: StridePulse-v5.50-APK
-          path: dist-apk/StridePulse-v5.50.apk
+          name: StridePulse-v6.00-APK
+          path: dist-apk/StridePulse-v6.00.apk
 
       - name: Publish APK Release
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v5.50.${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" dist-apk/StridePulse-v5.50.apk \
-            --title "StridePulse Android v5.50 ($TAG)" \
-            --notes "StridePulse v5.50 One-Tap Wireless Sync: adds instant Quick Share / Nearby Share / Bluetooth / Wi-Fi Direct multi-profile sync bundle export and non-destructive merge import (zero background network polling, 0% idle battery drain). Keeps full v5.40 battery optimizations." || \
-          gh release upload "$TAG" dist-apk/StridePulse-v5.50.apk --clobber
+          TAG="v6.00.${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" dist-apk/StridePulse-v6.00.apk \
+            --title "StridePulse Android v6.00 ($TAG)" \
+            --notes "StridePulse v6.00 Major Overhaul: real in-app Firebase Auth + Firestore Gmail Cloud Sync across devices, universal v4.00+ / v5 / v6 JSON backup & restore, 3-option first launch (Fresh start, Gmail login, Restore .json), Stopwatch Convert-to-Seconds with lap conversions, rebuilt splash/auth UI, and full modern Compose/Material3/Hilt/DataStore/Retrofit/OkHttp/Firebase/MediaPipe dependency stack." || \
+          gh release upload "$TAG" dist-apk/StridePulse-v6.00.apk --clobber

@@ -132,6 +132,13 @@ fun ProfileSettingsScreen(
     onExportCsv: () -> String,
     onRestoreBackup: (BackupPayload) -> Unit,
     lastSyncAt: String? = null,
+    cloudUserEmail: String? = null,
+    isCloudSyncing: Boolean = false,
+    cloudSyncMessage: String? = null,
+    onGmailSignIn: (((String) -> Unit) -> Unit)? = null,
+    onSyncCloudNow: (() -> Unit)? = null,
+    onSignOutCloud: (() -> Unit)? = null,
+    onRestoreFullJson: ((String, (Result<String>) -> Unit) -> Unit)? = null,
     onPrepareSyncBundle: (((Result<File>) -> Unit) -> Unit)? = null,
     onMergeSyncBundle: ((String, (Result<String>) -> Unit) -> Unit)? = null
 ) {
@@ -234,11 +241,18 @@ fun ProfileSettingsScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
-            BackupExport.importJson(text).onSuccess {
-                onRestoreBackup(it)
-                status = "Restored ${it.workouts.size} workout(s) to ${profile.profileName}."
-            }.onFailure {
-                status = "Invalid backup JSON file."
+            if (onRestoreFullJson != null) {
+                onRestoreFullJson(text) { result ->
+                    result.onSuccess { msg -> status = msg }
+                        .onFailure { status = it.message ?: "Invalid backup JSON file." }
+                }
+            } else {
+                BackupExport.importJson(text).onSuccess {
+                    onRestoreBackup(it)
+                    status = "Restored ${it.workouts.size} workout(s) to ${profile.profileName}."
+                }.onFailure {
+                    status = "Invalid backup JSON file."
+                }
             }
         }
     }
@@ -593,16 +607,20 @@ fun ProfileSettingsScreen(
                             }
                         }
 
-                        if (onPrepareSyncBundle != null && onMergeSyncBundle != null) {
-                            item(key = "wireless_sync_card") {
+                        if (onGmailSignIn != null && onSyncCloudNow != null) {
+                            item(key = "cloud_sync_card") {
                                 GlassCard(accentBorder = glass.accentColor) {
                                     Text(
-                                        "Wireless Multi-Device Sync",
+                                        "Automatic Gmail Cloud Sync",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        "Send all profiles, workouts, schedules, and settings wirelessly via Quick Share, Bluetooth, or Wi-Fi Direct — zero background battery drain.",
+                                        if (!cloudUserEmail.isNullOrBlank()) {
+                                            "Signed in as $cloudUserEmail. Devices using this same Gmail stay up to date automatically whenever you log workouts or open the app."
+                                        } else {
+                                            "Sign in with Gmail so all your phones, tablets, and web browsers stay automatically synced with your latest workouts, profiles, and schedules."
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -620,6 +638,73 @@ fun ProfileSettingsScreen(
                                     ) {
                                         Button(
                                             onClick = {
+                                                if (cloudUserEmail.isNullOrBlank()) {
+                                                    onGmailSignIn { err -> accountStatus = err }
+                                                } else {
+                                                    onSyncCloudNow()
+                                                }
+                                            },
+                                            enabled = !isCloudSyncing,
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = FitColors.EmeraldHero,
+                                                contentColor = Color.White
+                                            ),
+                                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                        ) {
+                                            Text(
+                                                when {
+                                                    isCloudSyncing -> "Syncing..."
+                                                    cloudUserEmail.isNullOrBlank() -> "Connect Gmail"
+                                                    else -> "Sync Now"
+                                                },
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                        if (!cloudUserEmail.isNullOrBlank() && onSignOutCloud != null) {
+                                            OutlinedButton(
+                                                onClick = onSignOutCloud,
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.heightIn(min = 44.dp)
+                                            ) {
+                                                Text("Sign Out", maxLines = 1, softWrap = false)
+                                            }
+                                        }
+                                    }
+                                    val msg = cloudSyncMessage ?: accountStatus
+                                    if (msg.isNotEmpty()) {
+                                        Text(
+                                            msg,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = glass.accentColor,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (onPrepareSyncBundle != null && onMergeSyncBundle != null) {
+                            item(key = "wireless_sync_card") {
+                                GlassCard {
+                                    Text(
+                                        "Offline Quick Share Transfer",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "Optional offline backup transfer via Quick Share, Bluetooth, or Wi-Fi Direct.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
                                                 onPrepareSyncBundle { result ->
                                                     result.onSuccess { file ->
                                                         val uri = FileProvider.getUriForFile(
@@ -630,11 +715,11 @@ fun ProfileSettingsScreen(
                                                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                                             type = "application/json"
                                                             putExtra(Intent.EXTRA_STREAM, uri)
-                                                            putExtra(Intent.EXTRA_SUBJECT, "StridePulse Wireless Sync Bundle")
+                                                            putExtra(Intent.EXTRA_SUBJECT, "StridePulse Sync Bundle")
                                                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                         }
                                                         context.startActivity(
-                                                            Intent.createChooser(sendIntent, "Send Sync Bundle Wirelessly")
+                                                            Intent.createChooser(sendIntent, "Send Backup Offline")
                                                         )
                                                         accountStatus = "Sync bundle ready to send."
                                                     }.onFailure {
@@ -643,37 +728,18 @@ fun ProfileSettingsScreen(
                                                 }
                                             },
                                             shape = RoundedCornerShape(12.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = FitColors.EmeraldHero,
-                                                contentColor = Color.White
-                                            ),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                            modifier = Modifier.weight(1f).heightIn(min = 42.dp)
                                         ) {
-                                            Text("Send Sync", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                            Text("Send File", maxLines = 1, softWrap = false)
                                         }
                                         OutlinedButton(
                                             onClick = { syncBundleImportLauncher.launch(arrayOf("application/json", "*/*")) },
                                             shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                            modifier = Modifier.weight(1f).heightIn(min = 42.dp)
                                         ) {
-                                            Text("Receive & Merge", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                                            Text("Merge File", maxLines = 1, softWrap = false)
                                         }
                                     }
-                                    if (accountStatus.isNotEmpty()) {
-                                        Text(
-                                            accountStatus,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = glass.accentColor,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                    Text(
-                                        "For automatic cloud sync across phones & PCs, sign in on the StridePulse Web app and tap Sync.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
                             }
                         }
@@ -1159,10 +1225,10 @@ fun ProfileSettingsScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 ) { Text("Export CSV History (incl. Calories)", maxLines = 1, softWrap = false) }
                                 OutlinedButton(
-                                    onClick = { jsonImportLauncher.launch(arrayOf("application/json")) },
+                                    onClick = { jsonImportLauncher.launch(arrayOf("application/json", "*/*")) },
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
-                                ) { Text("Import & Restore JSON Backup", maxLines = 1, softWrap = false) }
+                                ) { Text("Restore v4.00+ / v6.00 JSON Backup", maxLines = 1, softWrap = false) }
                                 if (status.isNotEmpty()) {
                                     Text(status, style = MaterialTheme.typography.bodySmall, color = glass.accentColor, fontWeight = FontWeight.SemiBold)
                                 }

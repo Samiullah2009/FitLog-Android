@@ -16,6 +16,8 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.materialkolor.PaletteStyle
+import com.materialkolor.rememberDynamicColorScheme
 import com.pacelog.fitness.R
 import com.pacelog.fitness.data.DarkPaletteStyle
 import com.pacelog.fitness.data.ThemeMode
@@ -322,7 +324,25 @@ fun PaceLogTheme(
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     val glass = glassPaletteFor(isDark, darkPaletteStyle)
-    val scheme = if (isDark) darkColorSchemeFor(darkPaletteStyle) else LightPalette
+    val seedColor = when (darkPaletteStyle) {
+        DarkPaletteStyle.OBSIDIAN_EMERALD -> Color(0xFF10B981)
+        DarkPaletteStyle.MIDNIGHT_SAPPHIRE -> Color(0xFF38BDF8)
+        DarkPaletteStyle.AMOLED_BLACK -> Color(0xFF10B981)
+        DarkPaletteStyle.NORDIC_SLATE -> Color(0xFFA78BFA)
+    }
+    val dynamicBase = rememberDynamicColorScheme(
+        seedColor = seedColor,
+        isDark = isDark,
+        isAmoled = isDark && darkPaletteStyle == DarkPaletteStyle.AMOLED_BLACK,
+        style = PaletteStyle.TonalSpot
+    )
+    val tuned = if (isDark) darkColorSchemeFor(darkPaletteStyle) else LightPalette
+    val scheme = tuned.copy(
+        secondaryContainer = dynamicBase.secondaryContainer,
+        onSecondaryContainer = dynamicBase.onSecondaryContainer,
+        tertiaryContainer = dynamicBase.tertiaryContainer,
+        onTertiaryContainer = dynamicBase.onTertiaryContainer
+    )
 
     CompositionLocalProvider(
         LocalIsDarkTheme provides isDark,
